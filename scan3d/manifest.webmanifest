@@ -1,0 +1,29 @@
+{
+  "id": "/scan3d/",
+  "name": "Scan3D — nuvem de pontos para BIM",
+  "short_name": "Scan3D",
+  "description": "Processa escaneamentos LiDAR do iPhone: nivela, mede, detecta paredes e exporta IFC, XKT e GLB. Funciona offline.",
+  "lang": "pt-BR",
+  "start_url": "/scan3d/?origem=app",
+  "scope": "/scan3d/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#07131e",
+  "theme_color": "#07131e",
+  "categories": ["productivity", "utilities"],
+  "icons": [
+    { "src": "/scan3d/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/scan3d/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/scan3d/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "/scan3d/icons/apple-touch-icon.png", "sizes": "180x180", "type": "image/png" }
+  ],
+  "file_handlers": [
+    {
+      "action": "/scan3d/",
+      "accept": {
+        "application/octet-stream": [".ply", ".las", ".xyz", ".pts", ".obj", ".glb"],
+        "text/plain": [".xyz", ".pts", ".txt", ".csv"]
+      }
+    }
+  ]
+}

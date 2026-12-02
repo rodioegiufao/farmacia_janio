@@ -1,4 +1,9 @@
 import { createClashResultsView } from "./clash-results-view.js";
+import { buildClashReport } from "./clash-report.js";
+import { buildClashLink, defaultClashCamera } from "./clash-link.js";
+import { paintViewerBackground } from "../../app/scene-style.js";
+import { createBcfImport } from "./bcf-import.js";
+import { buildClashBcfZip } from "./bcf-export.js";
 import { adjacentClashIndex, filterClashResults, groupClashResults, serializeClashViewpoint } from "./clash-core.js";
 import { runXktClashAnalysis } from "./clash-api.js";
 import { extractEntityGeometry, clearClashGeometryCache, positionsAABB } from "./xkt-geometry.js";
@@ -23,20 +28,20 @@ function download(name,content,type){const a=document.createElement("a");a.href=
 
 export function createClashFeature({viewer,panel,models,transforms,getAllObjectIds,requestRenderFrame,jsPDF,xktLoader}) {
  let results=[],visibleResults=[],activeIndex=-1,marker=null,bcfPlugin=null,isolated=false,controller=null;
- let viewRevision=0, destroyed=false, viewSnapshot=null, currentMode="context";
+ let viewRevision=0, destroyed=false, viewSnapshot=null, currentMode="context", lastAnalysis=null, reportRunning=false;
  // Todos os objetos da cena (sem os modelos temporários da análise). Não depende do Explorer estar aberto.
  const allIds=()=>viewer.scene.objectIds.filter(id=>!String(id).startsWith("__"));
  // Guarda o que estava visível/raio-x antes da primeira interferência, para devolver ao sair.
  const takeSnapshot=()=>{if(!viewSnapshot)viewSnapshot={visible:new Set(viewer.scene.visibleObjectIds),xrayed:new Set(viewer.scene.xrayedObjectIds)};};
  const originalColors=new Map();
  const resultsView=createClashResultsView({viewer,onNavigate:direction=>showClash(adjacentClashIndex(activeIndex,visibleResults.length,direction)),onShowAll:()=>showClash(activeIndex,"focus"),onIsolate:()=>showClash(activeIndex,currentMode==="isolate"?"context":"isolate"),statusLabels:STATUS_LABELS,onStatusChange:status=>{const clash=visibleResults[activeIndex];if(!clash)return;clash.status=status;applyFilters();},onExport:()=>{const clash=visibleResults[activeIndex];if(clash)exportViewpoint(clash).catch(error=>summary.textContent=`Não foi possível exportar: ${error.message}`);}});
- panel.innerHTML=`<div class="collision-panel-header"><div><div class="collision-panel-title">⚡ Compatibilização BIM</div><div class="collision-panel-subtitle">Análise geométrica entre modelos XKT</div></div><button id="closeCollisionPanel">✕</button></div>
+ panel.innerHTML=`<div class="collision-panel-header"><div><div class="collision-panel-title">Compatibilização BIM</div><div class="collision-panel-subtitle">Análise geométrica entre modelos XKT</div></div><button id="closeCollisionPanel" type="button" aria-label="Fechar painel">✕</button></div>
  <label class="collision-label">Preset<select id="clashPreset"><option value="">Seleção manual</option><option value="IFC_EST|IFC_HID">Estrutura × Hidráulica</option><option value="IFC_EST|IFC_ELE">Estrutura × Elétrica</option><option value="IFC_EST|IFC_CLI">Estrutura × Climatização</option><option value="IFC_ARQ|IFC_HID">Arquitetura × Instalações</option></select></label>
  <div class="clash-groups"><label class="collision-label">Grupo A<select id="collisionModelA"></select></label><span>×</span><label class="collision-label">Grupo B<select id="collisionModelB"></select></label></div>
  <div class="clash-type-filters"><details class="clash-type-filter" id="clashTypesA"></details><details class="clash-type-filter" id="clashTypesB"></details></div>
  <label class="collision-label">Tipo<select id="clashMode"><option value="intersection">Interferência física</option><option value="clearance">Proximidade / Folga</option></select></label><label id="clashDistanceLabel" class="collision-label">Precisão geométrica (m)<input id="collisionRadius" type="number" min="0.000001" max="1" step="0.001" value="0.001"></label>
  <div class="collision-actions"><button id="runCollisionCheck">Executar análise</button><button id="cancelCollisionCheck" hidden>Cancelar</button></div><p id="collisionSummary" class="collision-summary" role="status">Selecione dois modelos XKT.</p>
- <div class="clash-filters"><input id="clashSearch" type="search" placeholder="Buscar nome, ID, classe ou modelo"><select id="clashStatus"><option value="pending">Pendentes</option><option value="all">Todos os status</option><option value="resolved">Resolvidos</option></select></div><div id="clashNavigation" class="clash-navigation" hidden><button data-nav="-1">←</button><strong id="clashCounter">0 / 0</strong><button data-nav="1">→</button></div><div id="collisionResults" class="collision-results"></div><div class="collision-actions"><button id="downloadCollisionPdf" disabled>Baixar PDF</button><button id="exportAllBcf" disabled>Exportar viewpoints</button></div>`;
+ <div class="clash-filters"><input id="clashSearch" type="search" placeholder="Buscar nome, ID, classe ou modelo"><select id="clashStatus"><option value="pending">Pendentes</option><option value="all">Todos os status</option><option value="resolved">Resolvidos</option></select></div><div id="clashNavigation" class="clash-navigation" hidden><button data-nav="-1">←</button><strong id="clashCounter">0 / 0</strong><button data-nav="1">→</button></div><div id="collisionResults" class="collision-results"></div><div class="collision-actions"><button id="copyClashLink" type="button" disabled title="Copia um link que abre esta interferência isolada no visualizador">Copiar link</button><button id="downloadCollisionPdf" disabled>Baixar PDF</button><button id="exportAllBcf" disabled title="Todas as interferências da lista num único arquivo .bcfzip (Revit, Navisworks, BIMcollab, Collab…)">Exportar BCF</button></div>`;
  // O painel pode ser arrastado (viewer-authenticated.js), e o arraste bloqueia cliques em <summary>/<label>.
  // Nestas áreas o clique precisa funcionar normalmente, então o pointerdown não chega ao arraste.
  panel.querySelectorAll(".clash-type-filters,#collisionResults,.clash-filters,#clashNavigation").forEach(area=>area.addEventListener("pointerdown",event=>event.stopPropagation()));
@@ -87,8 +92,106 @@ export function createClashFeature({viewer,panel,models,transforms,getAllObjectI
  }
  async function exportViewpoint(clash){const {BCFViewpointsPlugin}=await loadBCFSDK();bcfPlugin||=new BCFViewpointsPlugin(viewer);download(`${clash.id}.bcfv`,JSON.stringify(serializeClashViewpoint(clash,bcfPlugin.getViewpoint({spacesVisible:false,openingsVisible:false})),null,2),"application/json");}
  function applyFilters(){const mode=$("#clashStatus").value,statuses=mode==="all"?Object.keys(STATUS_LABELS):mode==="resolved"?["resolved"]:["new","reviewing","accepted"];visibleResults=filterClashResults(results,{query:$("#clashSearch").value,statuses});activeIndex=visibleResults.length?Math.min(Math.max(activeIndex,0),visibleResults.length-1):-1;if(visibleResults.length)showClash(activeIndex);else {restore();render();}}
+ // ---- Relatório em PDF: uma página por interferência, com imagem no modo isolamento
+ const nextFrames=n=>new Promise(resolve=>{const step=k=>k<=0?resolve():requestAnimationFrame(()=>step(k-1));step(n);});
+ const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+ const slug=v=>String(v||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9]+/gi,"-").replace(/^-|-$/g,"").toLowerCase()||"modelo";
+ async function captureClashImage(clash,index){
+     await showClash(index,"isolate");
+     // Vista padrão 3/4 de cima, olhando para o ponto da colisão (a mesma que o link abre)
+     const p=clash.position,valid=sceneIds(clash).filter(Boolean);
+     const camera=p?.length===3?defaultClashCamera(p,clashCameraDistance(valid)):null;
+     if(camera)viewer.cameraFlight.jumpTo(camera);
+     else if(valid.length)viewer.cameraFlight.jumpTo({aabb:viewer.scene.getAABB(valid)});
+     requestRenderFrame();await nextFrames(3);await wait(150);requestRenderFrame();await nextFrames(2);
+     const source=viewer.scene.canvas.canvas,W=1600,H=1200;
+     const out=document.createElement("canvas");out.width=W;out.height=H;const ctx=out.getContext("2d");
+     // Recorte central em 4:3, independente do tamanho da janela
+     const targetAspect=W/H,sourceAspect=source.width/source.height;
+     let sw=source.width,sh=source.height,sx=0,sy=0;
+     if(sourceAspect>targetAspect){sw=sh*targetAspect;sx=(source.width-sw)/2;}else{sh=sw/targetAspect;sy=(source.height-sh)/2;}
+     paintViewerBackground(ctx,W,H);ctx.drawImage(source,sx,sy,sw,sh,0,0,W,H);
+     // Marcador numerado no ponto da interferência
+     try{if(p?.length===3&&typeof viewer.scene.camera.projectWorldPos==="function"){
+         const cp=viewer.scene.camera.projectWorldPos(p),scale=source.width/(source.clientWidth||source.width);
+         const x=(cp[0]*scale-sx)*(W/sw),y=(cp[1]*scale-sy)*(H/sh);
+         if(x>0&&y>0&&x<W&&y<H){ctx.beginPath();ctx.arc(x,y,24,0,Math.PI*2);ctx.fillStyle="#e53935";ctx.fill();ctx.lineWidth=4;ctx.strokeStyle="#ffffff";ctx.stroke();ctx.fillStyle="#ffffff";ctx.font="bold 24px Arial, sans-serif";ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillText(String(index+1),x,y+1);}
+     }}catch(_error){}
+     const url=buildClashLink(clash,{index,total:visibleResults.length,camera:camera||currentCamera()});
+     return {image:out.toDataURL("image/jpeg",0.88),url,camera:{...(camera||currentCamera()),fov:viewer.camera.perspective?.fov||60}};
+ }
+ // Distância da câmera conforme o tamanho da menor peça (tubo fino → mais perto; pilar → mais longe)
+ function clashCameraDistance(ids){
+     const sizes=ids.map(id=>{const a=viewer.scene.objects[id]?.aabb;return a?Math.hypot(a[3]-a[0],a[4]-a[1],a[5]-a[2]):null;}).filter(Number.isFinite);
+     const smallest=sizes.length?Math.min(...sizes):2;
+     return Math.min(8,Math.max(2.5,smallest*1.6));
+ }
+ const currentCamera=()=>({eye:Array.from(viewer.camera.eye),look:Array.from(viewer.camera.look),up:Array.from(viewer.camera.up)});
+ async function copyClashLink(){
+     const clash=visibleResults[activeIndex];if(!clash)return;
+     const url=buildClashLink(clash,{index:activeIndex,total:visibleResults.length,camera:currentCamera()});
+     const button=$("#copyClashLink"),label=button.textContent;
+     try{await navigator.clipboard.writeText(url);button.textContent="Link copiado";}
+     catch(_error){window.prompt("Copie o link da interferência:",url);}
+     setTimeout(()=>{button.textContent=label;},1800);
+ }
+ // ---- Exportar todas as interferências da lista num único .bcfzip
+ function reportMeta(){
+     const first=visibleResults[0]||results[0],mode=lastAnalysis?.mode||first?.mode;
+     return {
+         project:(document.title||"Projeto").replace(/^Visualizador BIM\s*-\s*/i,"").trim()||"Projeto",
+         groupA:lastAnalysis?.groupA||first?.setA||first?.objectA?.modelLabel||first?.objectA?.modelId||"Grupo A",
+         groupB:lastAnalysis?.groupB||first?.setB||first?.objectB?.modelLabel||first?.objectB?.modelId||"Grupo B",
+         mode,modeLabel:mode==="clearance"?"Proximidade / Folga":"Interferência física",
+         author:window.__VIEWER_AUTH_USER__?.nome||window.__VIEWER_AUTH_USER__?.usuario||"Visualizador BIM"
+     };
+ }
+ async function downloadBcf(){
+     if(reportRunning||!visibleResults.length)return;
+     reportRunning=true;const button=$("#exportAllBcf"),label=button.textContent,previousSummary=summary.textContent;
+     const previousIndex=activeIndex,previousMode=currentMode,clashes=visibleResults.slice();
+     button.disabled=true;
+     try{
+         const meta=reportMeta();
+         const blob=await buildClashBcfZip({clashes,meta,statusLabelOf:(s)=>STATUS_LABELS[s]||s,capture:(c,i)=>captureClashImage(c,i),onProgress:(n,total)=>{button.textContent=`BCF ${n}/${total}...`;summary.textContent=`Gerando BCF: interferência ${n} de ${total}...`;}});
+         const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=`compatibilizacao-${slug(meta.groupA)}-x-${slug(meta.groupB)}.bcfzip`;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},2000);
+         summary.textContent=`Arquivo BCF gerado com ${clashes.length} interferência(s).`;
+     }catch(error){console.error("[BCF]",error);summary.textContent=`Não foi possível gerar o BCF: ${error.message}`;}
+     finally{
+         reportRunning=false;button.textContent=label;button.disabled=!results.length;
+         if(previousIndex>=0&&visibleResults.length)await showClash(previousIndex,previousMode);else restore();
+         if(summary.textContent.startsWith("Gerando"))summary.textContent=previousSummary;
+     }
+ }
+ async function downloadReport(){
+     if(reportRunning||!visibleResults.length)return;
+     reportRunning=true;const button=$("#downloadCollisionPdf"),label=button.textContent,previousSummary=summary.textContent;
+     const previousIndex=activeIndex,previousMode=currentMode,clashes=visibleResults.slice();
+     button.disabled=true;
+     try{
+         const first=clashes[0],mode=lastAnalysis?.mode||first.mode;
+         const meta={
+             project:(document.title||"Projeto").replace(/^Visualizador BIM\s*-\s*/i,"").trim()||"Projeto",
+             groupA:lastAnalysis?.groupA||first.setA||first.objectA.modelLabel||first.objectA.modelId,
+             groupB:lastAnalysis?.groupB||first.setB||first.objectB.modelLabel||first.objectB.modelId,
+             mode,modeLabel:mode==="clearance"?"Proximidade / Folga":"Interferência física",
+             tolerance:Number.isFinite(lastAnalysis?.tolerance)?lastAnalysis.tolerance:Number($("#collisionRadius").value)||0,
+             generatedAt:new Date().toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"}),
+             author:"Eng. Msc. Rodrigo Damasceno Nascimento"
+         };
+         const rows=clashes.map(c=>({...c,statusLabel:STATUS_LABELS[c.status]||c.status}));
+         const doc=await buildClashReport({jsPDF,clashes:rows,meta,capture:(c,i)=>captureClashImage(c,i),onProgress:(n,total)=>{button.textContent=`Gerando ${n}/${total}...`;summary.textContent=`Gerando relatório: capturando a interferência ${n} de ${total}...`;}});
+         doc.save(`compatibilizacao-${slug(meta.groupA)}-x-${slug(meta.groupB)}.pdf`);
+         summary.textContent=`Relatório gerado com ${clashes.length} interferência(s).`;
+     }catch(error){console.error("[Relatório de compatibilização]",error);summary.textContent=`Não foi possível gerar o PDF: ${error.message}`;}
+     finally{
+         reportRunning=false;button.textContent=label;button.disabled=!results.length;
+         if(previousIndex>=0&&visibleResults.length)await showClash(previousIndex,previousMode);else restore();
+         if(summary.textContent.startsWith("Gerando"))summary.textContent=previousSummary;
+     }
+ }
  const escapeHtml=value=>String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
- function render(){const list=$("#collisionResults");list.innerHTML="";for(const [label,clashes] of groupClashResults(visibleResults)){const group=document.createElement("details");group.open=true;const heading=document.createElement("summary");heading.textContent=`${clashes[0]?.setA&&clashes[0]?.setB?`${clashes[0].setA} × ${clashes[0].setB}`:label} — ${clashes.length}`;group.append(heading);clashes.forEach(c=>{const b=document.createElement("button");b.className="collision-result-item";b.textContent=`${c.objectA.type} × ${c.objectB.type} • ${STATUS_LABELS[c.status]}`;b.onclick=()=>showClash(visibleResults.indexOf(c));group.append(b);});list.append(group);}if(!visibleResults.length)list.textContent=results.length?"Nenhum resultado corresponde aos filtros.":"✓ Nenhuma interferência encontrada";$("#clashNavigation").hidden=!visibleResults.length;$("#clashCounter").textContent=`${activeIndex+1} / ${visibleResults.length}`;$("#downloadCollisionPdf").disabled=$("#exportAllBcf").disabled=!results.length;}
+ function render(){const list=$("#collisionResults");list.innerHTML="";/* A lista "IfcX × IfcY" por interferência foi retirada do painel: a navegação ← n / total → e o rodapé já percorrem as interferências. */if(!visibleResults.length)list.textContent=results.length?"Nenhum resultado corresponde aos filtros.":"✓ Nenhuma interferência encontrada";$("#clashNavigation").hidden=!visibleResults.length;$("#clashCounter").textContent=`${activeIndex+1} / ${visibleResults.length}`;$("#downloadCollisionPdf").disabled=$("#exportAllBcf").disabled=!results.length;$("#copyClashLink").disabled=!visibleResults.length;}
  // ---- Filtro por tipo IFC (ex.: só IfcDoor da arquitetura × só IfcFlowSegment da elétrica)
  function typesOfModel(modelId){const metas=viewer.metaScene?.metaObjects||{},count=new Map();
      for(const entity of Object.values(viewer.scene.objects)){if(entity.model?.id!==modelId&&!String(entity.id).startsWith(`${modelId}#`))continue;const type=metas[entity.id]?.type;if(type)count.set(type,(count.get(type)||0)+1);}
@@ -156,11 +259,11 @@ export function createClashFeature({viewer,panel,models,transforms,getAllObjectI
      if((typesA&&!typesA.size)||(typesB&&!typesB.size)){summary.textContent="Marque ao menos um tipo IFC em cada grupo.";return;}
      const sameModel=a.id===b.id&&sameTypes(typesA,typesB);
      const started=performance.now(),objectsA=await prepare(a,typesA),objectsB=sameModel?objectsA:await prepare(b,typesB);
-     if(!objectsA.length||!objectsB.length){summary.textContent=`Nenhum objeto ${!objectsA.length?"no Grupo A":"no Grupo B"} com os tipos selecionados.`;return;}const value=Number($("#collisionRadius").value),mode=$("#clashMode").value;const output=await runXktClashAnalysis({objectsA,objectsB,mode,epsilon:mode==="intersection"?value:.001,clearance:mode==="clearance"?value:0,sameModel,signal:controller.signal,onProgress:p=>summary.textContent=p.phase==="broad"?`Broad phase... ${p.candidates} pares candidatos`:`Analisando geometrias... ${p.current} / ${p.total}`});summary.textContent="Consolidando resultados...";results=output.clashes.map((c,i)=>({id:`xkt-clash-${i+1}`,source:"xkt-geometry",mode,setA:a.label||a.id,setB:b.label||b.id,objectA:{...c.objectA,modelLabel:a.label},objectB:{...c.objectB,modelLabel:b.label},position:representativePoint(c.intersectionPoints,c.position),intersectionPoints:c.intersectionPoints,penetrationDepth:null,status:"new"}));activeIndex=results.length?0:-1;applyFilters();const describe=(t)=>t?[...t].join(", "):"todos os tipos";summary.textContent=`Análise concluída. ${results.length} interferências encontradas (${a.label||a.id}: ${describe(typesA)} × ${b.label||b.id}: ${describe(typesB)}).`;if(location.search.includes("debugClash"))console.info("[XKT Clash]",{grupoA:objectsA.length,grupoB:objectsB.length,paresBrutos:objectsA.length*objectsB.length,candidatos:output.candidates,clashes:results.length,tempoMs:Math.round(performance.now()-started)});}catch(error){summary.textContent=error.name==="AbortError"?"Análise cancelada.":`Não foi possível analisar a geometria XKT: ${error.message}`;if(error.name!=="AbortError")console.error("[XKT Clash]",error);}finally{$("#runCollisionCheck").disabled=false;$("#cancelCollisionCheck").hidden=true;controller=null;}};
+     if(!objectsA.length||!objectsB.length){summary.textContent=`Nenhum objeto ${!objectsA.length?"no Grupo A":"no Grupo B"} com os tipos selecionados.`;return;}const value=Number($("#collisionRadius").value),mode=$("#clashMode").value;const output=await runXktClashAnalysis({objectsA,objectsB,mode,epsilon:mode==="intersection"?value:.001,clearance:mode==="clearance"?value:0,sameModel,signal:controller.signal,onProgress:p=>summary.textContent=p.phase==="broad"?`Broad phase... ${p.candidates} pares candidatos`:`Analisando geometrias... ${p.current} / ${p.total}`});summary.textContent="Consolidando resultados...";results=output.clashes.map((c,i)=>({id:`xkt-clash-${i+1}`,source:"xkt-geometry",mode,setA:a.label||a.id,setB:b.label||b.id,objectA:{...c.objectA,modelLabel:a.label},objectB:{...c.objectB,modelLabel:b.label},position:representativePoint(c.intersectionPoints,c.position),intersectionPoints:c.intersectionPoints,penetrationDepth:null,status:"new"}));lastAnalysis={mode,tolerance:value,groupA:a.label||a.id,groupB:b.label||b.id};activeIndex=results.length?0:-1;applyFilters();const describe=(t)=>t?[...t].join(", "):"todos os tipos";summary.textContent=`Análise concluída. ${results.length} interferências encontradas (${a.label||a.id}: ${describe(typesA)} × ${b.label||b.id}: ${describe(typesB)}).`;if(location.search.includes("debugClash"))console.info("[XKT Clash]",{grupoA:objectsA.length,grupoB:objectsB.length,paresBrutos:objectsA.length*objectsB.length,candidatos:output.candidates,clashes:results.length,tempoMs:Math.round(performance.now()-started)});}catch(error){summary.textContent=error.name==="AbortError"?"Análise cancelada.":`Não foi possível analisar a geometria XKT: ${error.message}`;if(error.name!=="AbortError")console.error("[XKT Clash]",error);}finally{$("#runCollisionCheck").disabled=false;$("#cancelCollisionCheck").hidden=true;controller=null;}};
  $("#cancelCollisionCheck").onclick=()=>controller?.abort();$("#clashMode").onchange=e=>{const clearance=e.target.value==="clearance";$("#clashDistanceLabel").firstChild.textContent=clearance?"Distância mínima (m)":"Precisão geométrica (m)";$("#collisionRadius").value=clearance?"0.050":"0.001";};$("#clashPreset").onchange=e=>{refreshModelOptions();const[a,b]=e.target.value.split("|");const optionA=a&&findPresetOption(setA,a),optionB=b&&findPresetOption(setB,b);if(optionA)setA.value=optionA;if(optionB)setB.value=optionB;if(e.target.value&&(!optionA||!optionB))summary.textContent="Algum modelo do preset não está carregado nesta página; confira os grupos.";renderTypeFilter($("#clashTypesA"),setA.value);renderTypeFilter($("#clashTypesB"),setB.value);};
  [setA,setB].forEach(select=>select.addEventListener("focus",refreshModelOptions));
  new MutationObserver(()=>{if(!panel.hidden)refreshModelOptions();}).observe(panel,{attributes:true,attributeFilter:["hidden"]});
  refreshModelOptions();
  setA.addEventListener("change",()=>renderTypeFilter($("#clashTypesA"),setA.value));setB.addEventListener("change",()=>renderTypeFilter($("#clashTypesB"),setB.value));
- renderTypeFilter($("#clashTypesA"),setA.value);renderTypeFilter($("#clashTypesB"),setB.value);$("#clashSearch").oninput=$("#clashStatus").onchange=applyFilters;panel.querySelectorAll("[data-nav]").forEach(b=>b.onclick=()=>showClash(adjacentClashIndex(activeIndex,visibleResults.length,Number(b.dataset.nav))));$("#downloadCollisionPdf").onclick=()=>{const doc=new jsPDF();doc.text("Relatório de Compatibilização BIM",14,16);results.forEach((c,i)=>doc.text(`${i+1}. ${c.objectA.modelId}/${c.objectA.objectId} x ${c.objectB.modelId}/${c.objectB.objectId}`,14,28+i*7));doc.save("compatibilizacao-bim.pdf");};$("#exportAllBcf").onclick=async()=>{for(const c of results)await exportViewpoint(c);};$("#closeCollisionPanel").onclick=()=>{controller?.abort();panel.hidden=true;restore({keepSnapshot:false});};render();return{destroy(){destroyed=true;controller?.abort();restore({keepSnapshot:false});resultsView.destroy();},getResults:()=>results,isIsolated:()=>isolated};
+ renderTypeFilter($("#clashTypesA"),setA.value);renderTypeFilter($("#clashTypesB"),setB.value);$("#clashSearch").oninput=$("#clashStatus").onchange=applyFilters;panel.querySelectorAll("[data-nav]").forEach(b=>b.onclick=()=>showClash(adjacentClashIndex(activeIndex,visibleResults.length,Number(b.dataset.nav))));$("#downloadCollisionPdf").onclick=()=>downloadReport();$("#copyClashLink").onclick=()=>copyClashLink();$("#exportAllBcf").onclick=()=>downloadBcf();const bcfImport=createBcfImport({viewer,panel,requestRenderFrame});$("#closeCollisionPanel").onclick=()=>{controller?.abort();panel.hidden=true;bcfImport.clear();restore({keepSnapshot:false});};render();return{destroy(){destroyed=true;controller?.abort();bcfImport.destroy();restore({keepSnapshot:false});resultsView.destroy();},getResults:()=>results,isIsolated:()=>isolated};
 }

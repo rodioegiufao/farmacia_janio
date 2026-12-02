@@ -4,7 +4,7 @@ const path = require("path");
 const JSZip = require("jszip");
 
 const root = path.join(__dirname, "..");
-const viewerSource = fs.readFileSync(path.join(root, "3D/viewer/viewer-authenticated.js"), "utf8");
+const viewerSource = require("./_viewer-source").readAuthenticatedViewerSource(root);
 const excelSource = fs.readFileSync(path.join(root, "3D/excel-export.js"), "utf8");
 
 function decodeXml(value) {

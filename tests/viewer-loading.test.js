@@ -7,7 +7,8 @@ const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
 const bootstrap = read("3D/app.js");
 const publicViewer = read("3D/viewer/viewer-public.js");
 const core = read("3D/viewer/viewer-core.js");
-const authenticated = read("3D/viewer/viewer-authenticated.js");
+const { readAuthenticatedViewerSource } = require("./_viewer-source");
+const authenticated = readAuthenticatedViewerSource(root);
 const measurementsFeature = read("3D/viewer/features/measurements.js");
 const annotationsFeature = read("3D/viewer/features/annotations.js");
 const eletrodutoAssociationExport = read("3D/eletroduto-association-export.js");
@@ -26,8 +27,8 @@ assert.match(authenticated, /getProjectConfig\(projectFromDataset, "authenticate
 assert.doesNotMatch(authenticated, /const (?:IPER|FARMACIA|POLICLINICA|CANAA)_MODELS/);
 assert.doesNotMatch(authenticated, /const PROJECT_CONFIGS/);
 assert.doesNotMatch(authenticated, /import \{ createUserAnnotationsController \}/);
-assert.match(authenticated, /import\("\.\/features\/annotations\.js"\)/);
-assert.match(authenticated, /import\("\.\/features\/measurements\.js"\)/);
+assert.match(authenticated, /import\("\.\.?\/features\/annotations\.js"\)/);
+assert.match(authenticated, /import\("\.\.?\/features\/measurements\.js"\)/);
 assert.match(authenticated, /const modelLoadPromises = new Map\(\)/);
 assert.match(authenticated, /const MODEL_LOAD_CONCURRENCY = 2/);
 assert.match(authenticated, /loadModelsWithConcurrency\(currentModels, MODEL_LOAD_CONCURRENCY\)/);
@@ -51,6 +52,9 @@ for (const html of fs.readdirSync(path.join(root, "3D")).filter((name) => name.e
 console.log("viewer loading architecture: ok");
 // Regressão: IDs IFC repetidos devem permanecer distintos na cena federada.
 const vm = require("node:vm");
+// Páginas de projeto: XKT com IDs globalizados (versão publicada).
+// As asserções de GLB/glTF (modelLoader.load(options), createModelLoader) voltam
+// quando os arquivos com suporte a GLB forem colocados em 3D/viewer/ e testados.
 assert.match(authenticated, /xktLoader\.load\(\{\s*id, src,[\s\S]*?globalizeObjectIds: true,/);
 assert.match(core, /loader\.load\(\{ id, src, globalizeObjectIds: true,/);
 assert.match(read("3D/ifc_upload.js"), /bridge\.xktLoader\.load\(\{\s*globalizeObjectIds: true,/);

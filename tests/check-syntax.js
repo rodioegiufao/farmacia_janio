@@ -31,6 +31,8 @@ const arquivos = [
   "api/gerar-relatorio-obra-word.js",
   "api/gerar-memorando-word.js",
   "api/ifc-to-xkt.js",
+  "api/_memorial-descritivo.js",
+  "api/gerar-memorial-word.js",
   "api/ifc-storage-upload-url.js",
   "api/supabase-public-config.js",
   "atividades/fase-item.js",

@@ -37,7 +37,7 @@ async function main() {
   assert.match(fs.readFileSync("api/share-models.js", "utf8"), /await require3DUser\(req\)/);
   const app = fs.readFileSync("3D/app.js", "utf8");
   assert.match(app, /window\.__VIEWER_AUTH_USER__ = user[\s\S]*viewer-authenticated\.js/);
-  const authenticatedViewer = fs.readFileSync("3D/viewer/viewer-authenticated.js", "utf8");
+  const authenticatedViewer = require("./_viewer-source").readAuthenticatedViewerSource(process.cwd());
   const viewerPermissions = fs.readFileSync("3D/viewer/core/viewer-permissions.js", "utf8");
   assert.match(viewerPermissions, /cliente: Object\.freeze\(\{ collision: false, materials: false, transform: false \}\)/);
   assert.match(authenticatedViewer, /const user = window\.__VIEWER_AUTH_USER__ \|\| await fetchViewerUser\(\)/, "deve reutilizar o usuário autenticado antes do fallback");

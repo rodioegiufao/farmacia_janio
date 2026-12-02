@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#07131e">
+<meta name="description" content="Processa escaneamentos LiDAR do iPhone: nivela, mede, detecta paredes e exporta IFC, XKT e GLB.">
+<!-- App instalável (PWA) -->
+<link rel="manifest" href="/scan3d/manifest.webmanifest">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Scan3D">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="format-detection" content="telephone=no">
+<link rel="apple-touch-icon" href="/scan3d/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="/scan3d/icons/favicon-32.png">
+<title>Scan3D | Nuvem de pontos → GLB · XKT · IFC</title>
+<link rel="stylesheet" href="/scan3d/style.css">
+<script type="importmap">
+{ "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="stage">
+  <canvas id="view3d" aria-label="Vista 3D da nuvem de pontos"></canvas>
+  <canvas id="plan" aria-label="Planta: fatia horizontal e paredes" hidden></canvas>
+  <div id="labels"></div>
+  <div id="drop" class="drop" hidden><div>Solte o arquivo da nuvem aqui</div></div>
+  <div id="glError" class="gl-error" hidden>
+    <b>A vista 3D não abriu: o WebGL está desligado neste navegador.</b>
+    <p>Importar, nivelar, detectar paredes, editar a planta e exportar IFC/XKT/GLB continuam funcionando — use a aba <b>Planta</b>.</p>
+    <details><summary>Como ligar o 3D</summary>
+      <ol>
+        <li><b>Chrome:</b> Configurações → Sistema → ative <i>“Usar aceleração de gráficos quando disponível”</i> → <i>Reiniciar</i>. No Edge: Configurações → Sistema e desempenho.</li>
+        <li>Feche <b>todas</b> as janelas do navegador e abra de novo (a GPU do Chrome pode ter travado).</li>
+        <li>Abra <code>chrome://gpu</code>: a linha <i>WebGL</i> deve dizer <i>Hardware accelerated</i>. Se disser <i>Disabled</i>, atualize o driver da placa de vídeo.</li>
+        <li>Em Área de Trabalho Remota/máquina virtual o WebGL costuma vir desligado: abra direto no computador.</li>
+      </ol>
+    </details>
+    <button id="glRetry" class="outline" type="button">Tentar de novo</button>
+    <button id="glClose" class="outline" type="button">Fechar aviso</button>
+  </div>
+</div>
+
+<header class="top">
+  <a class="brand" href="/scan3d/"><span class="logo">◈</span> Scan<span class="accent">3D</span><span class="tag">LIDAR → BIM</span><span id="offline" class="offline" hidden>OFFLINE</span></a>
+  <div class="switch views" role="tablist">
+    <button id="tab3d" class="selected" role="tab" aria-selected="true">Vista 3D</button>
+    <button id="tabPlan" role="tab" aria-selected="false">Planta</button>
+  </div>
+  <div class="view-tools">
+    <select id="colorMode" title="Cor dos pontos"><option value="rgb">Cor real</option><option value="height">Por altura</option></select>
+    <label class="range" title="Tamanho do ponto">● <input id="pointSize" type="range" min="1" max="8" value="2"></label>
+    <button id="ceiling" class="outline icon" data-needs="cloud" title="Ocultar teto (ver o interior)">⌂</button>
+    <button id="fit" class="outline icon" title="Enquadrar">⤢</button>
+  </div>
+</header>
+
+<aside class="panel" id="panel">
+  <button class="sheet-handle" id="sheetHandle" aria-label="Expandir/recolher painel"></button>
+  <div id="installTip" class="install-tip" hidden>
+    <span data-tip></span>
+    <button data-install class="primary" hidden>Instalar</button>
+    <button data-close class="outline icon" aria-label="Fechar dica">✕</button>
+  </div>
+  <div class="eyebrow">LEVANTAMENTO AS-BUILT</div>
+  <h1>Nuvem de pontos <span>em modelo BIM.</span></h1>
+  <p class="lead">Importe o escaneamento do iPhone (LiDAR), nivele, detecte as paredes e exporte GLB, XKT ou IFC.</p>
+
+  <section class="group" id="stepImport">
+    <label class="step"><b>1</b> Importar</label>
+    <label class="file">
+      <input id="file" type="file" accept=".ply,.las,.xyz,.pts,.txt,.csv,.obj,.glb,.gltf">
+      <span>⇪ Escolher arquivo</span>
+      <small>PLY · LAS · XYZ/PTS · OBJ · GLB</small>
+    </label>
+    <div class="row">
+      <label for="meshSpacing">Malha → pontos a cada</label>
+      <select id="meshSpacing"><option value="0.01">1 cm</option><option value="0.02" selected>2 cm</option><option value="0.03">3 cm</option><option value="0.05">5 cm</option></select>
+    </div>
+    <details class="help"><summary>Como exportar do celular</summary>
+      <p><b>3d Scanner App</b> (gratuito): escaneie em modo LiDAR → <i>Share</i> → <i>Point Cloud</i> → <b>PLY</b> ou <b>LAS</b>.</p>
+      <p><b>Polycam</b>: <i>Export</i> → <b>GLB</b> (malha com textura) ou nuvem em <b>PLY/LAS</b>, sem compressão Draco.</p>
+      <p><b>Scaniverse</b> (gratuito): <i>Share</i> → <i>Export Model</i> → <b>PLY</b> ou <b>GLB</b>.</p>
+      <p>No app de captura, use <i>Salvar em Arquivos</i>; depois toque em <b>Escolher arquivo</b> aqui. Funciona sem internet.</p>
+    </details>
+    <div id="info" class="info">Nenhuma nuvem carregada.</div>
+  </section>
+
+  <section class="group" id="stepPrepare">
+    <label class="step"><b>2</b> Preparar</label>
+    <div class="row">
+      <label for="upAxis">Eixo vertical do arquivo</label>
+      <select id="upAxis"><option value="y">Y (iPhone)</option><option value="z">Z (LAS/CAD)</option></select>
+    </div>
+    <div class="actions">
+      <button id="level" class="primary" data-needs="cloud">⊥ Nivelar piso</button>
+      <button id="align" class="outline" data-needs="cloud" title="Gira a nuvem para as paredes ficarem paralelas aos eixos">∟ Alinhar às paredes</button>
+    </div>
+    <div class="row">
+      <label for="voxel">Reduzir pontos (voxel)</label>
+      <div class="inline"><select id="voxel"><option value="0.01">1 cm</option><option value="0.02" selected>2 cm</option><option value="0.03">3 cm</option><option value="0.05">5 cm</option></select><button id="downsample" class="outline" data-needs="cloud">Aplicar</button></div>
+    </div>
+    <div class="actions">
+      <button id="denoise" class="outline" data-needs="cloud">✦ Remover ruído</button>
+      <button id="cropToggle" class="outline" data-needs="cloud">▣ Recortar</button>
+      <button id="undo" class="outline icon" data-needs="history" title="Desfazer">↶</button>
+    </div>
+    <div id="cropBox" class="crop" hidden>
+      <small>Arraste os limites (metros). A caixa aparece em verde na vista 3D.</small>
+      <div id="cropSliders"></div>
+      <div class="actions"><button id="cropApply" class="primary">Aplicar recorte</button><button id="cropCancel" class="outline">Cancelar</button></div>
+    </div>
+  </section>
+
+  <section class="group" id="stepMeasure">
+    <label class="step"><b>3</b> Medir</label>
+    <div class="actions">
+      <button id="measure" class="outline" data-needs="cloud3d">📏 Medir distância</button>
+      <button id="measureClear" class="outline icon" data-needs="cloud3d" title="Limpar medidas">✕</button>
+    </div>
+    <small id="measureHint">Toque em dois pontos da nuvem.</small>
+    <ul id="measures" class="list"></ul>
+  </section>
+
+  <section class="group" id="stepWalls">
+    <label class="step"><b>4</b> Paredes e ambiente</label>
+    <div class="grid2">
+      <label>Fatia de (m)<input id="sliceZ0" type="number" step="0.05" value="1.10"></label>
+      <label>até (m)<input id="sliceZ1" type="number" step="0.05" value="1.60"></label>
+      <label>Espessura padrão (cm)<input id="defThk" type="number" step="1" value="15"></label>
+      <label>Pé-direito (m)<input id="height" type="number" step="0.01" value="2.80"></label>
+    </div>
+    <label class="check"><input id="ortho" type="checkbox" checked> Paredes ortogonais</label>
+    <button id="detect" class="primary wide" data-needs="cloud">⌗ Detectar paredes</button>
+    <div id="wallSummary" class="info"></div>
+    <div class="actions plan-tools">
+      <button id="addWall" class="outline" data-needs="walls">＋ Desenhar parede</button>
+      <button id="delWall" class="outline" data-needs="selection">🗑 Excluir</button>
+    </div>
+    <div id="wallEdit" class="grid2" hidden>
+      <label>Espessura (cm)<input id="selThk" type="number" step="1"></label>
+      <label>Altura (m)<input id="selH" type="number" step="0.01"></label>
+    </div>
+    <ul id="walls" class="list walls"></ul>
+  </section>
+
+  <section class="group" id="stepExport">
+    <label class="step"><b>5</b> Exportar</label>
+    <div class="grid2">
+      <label class="full">Nome do levantamento<input id="projName" type="text" value="Levantamento Scan3D"></label>
+      <label class="full">Ambiente<input id="spaceName" type="text" value="Ambiente 01"></label>
+    </div>
+    <label class="check"><input id="ifcCloud" type="checkbox"> Incluir nuvem no IFC (até 100 mil pontos)</label>
+    <div class="exports">
+      <button id="expIFC" class="primary" data-needs="cloud">IFC</button>
+      <button id="expXKT" class="primary" data-needs="cloud">XKT</button>
+      <button id="expGLB" class="primary" data-needs="cloud">GLB</button>
+      <button id="expPLY" class="outline" data-needs="cloud">PLY</button>
+      <button id="expJSON" class="outline" data-needs="cloud">JSON</button>
+    </div>
+    <small>IFC4: IfcWall, IfcSlab e IfcSpace com quantitativos. XKT abre no viewer 3Datt. GLB e XKT levam a nuvem e as paredes.</small>
+  </section>
+
+  <div id="status" role="status" class="status">Pronto. Importe um arquivo para começar.</div>
+  <button id="saveNow" class="primary wide" hidden>⇩ Salvar arquivo</button>
+  <footer>Processamento 100% no aparelho — o arquivo não é enviado a nenhum servidor e o app funciona sem internet depois de aberto uma vez.</footer>
+</aside>
+
+<script type="module" src="/scan3d/app.js"></script>
+</body>
+</html>

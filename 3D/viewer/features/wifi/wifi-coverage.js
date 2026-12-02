@@ -165,8 +165,8 @@ export function createWifiCoverageFeature({
             <button type="button" class="wifi-close" aria-label="Fechar painel">✕</button>
         </div>
         <div class="wifi-tabs" role="tablist">
-            <button type="button" data-mode="wifi" class="is-active">📶 Wi-Fi</button>
-            <button type="button" data-mode="camera">📹 Câmeras</button>
+            <button type="button" data-mode="wifi" class="is-active">Wi-Fi</button>
+            <button type="button" data-mode="camera">Câmeras</button>
         </div>
         <label for="wifiArchModel">IFC da arquitetura (paredes)</label>
         <select id="wifiArchModel"></select>

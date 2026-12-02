@@ -1,6 +1,9 @@
 // Exportadores: GLB (pontos + paredes), PLY binário, XKT (xeokit) e utilidades comuns.
 // Coordenadas internas: Z para cima (IFC). glTF e XKT usam Y para cima → (x, y, z) ↦ (x, z, -y).
 
+import { wallMesh, wallLength } from "./wallgeom.js";
+import { colorGroups } from "./surface.js";
+
 const enc = new TextEncoder();
 
 function toYUp(positions) {
@@ -15,23 +18,8 @@ function minMax3(a) {
     return { min, max };
 }
 
-/** Caixa (8 vértices, 12 triângulos) de uma parede: eixo a→b, espessura, altura, base z0. */
-export function wallBox(w, z0 = 0) {
-    const dx = w.b[0] - w.a[0], dy = w.b[1] - w.a[1], L = Math.hypot(dx, dy) || 1;
-    const nx = -dy / L * w.thickness / 2, ny = dx / L * w.thickness / 2;
-    const c = [
-        [w.a[0] + nx, w.a[1] + ny], [w.b[0] + nx, w.b[1] + ny], [w.b[0] - nx, w.b[1] - ny], [w.a[0] - nx, w.a[1] - ny]
-    ];
-    const z1 = z0 + w.height;
-    const positions = [];
-    for (const z of [z0, z1]) for (const p of c) positions.push(p[0], p[1], z);
-    const indices = [
-        0, 2, 1, 0, 3, 2, // base
-        4, 5, 6, 4, 6, 7, // topo
-        0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7
-    ];
-    return { positions: Float32Array.from(positions), indices: Uint32Array.from(indices) };
-}
+/** Sólido de uma parede (reta, curva ou inclinada). Mantido com este nome por compatibilidade. */
+export function wallBox(w, z0 = 0) { return wallMesh(w, z0); }
 
 // ---------------------------------------------------------------------------
 // GLB
@@ -41,7 +29,7 @@ export function wallBox(w, z0 = 0) {
  * GLB com a nuvem (mode POINTS, COLOR_0) e, opcionalmente, as paredes como malha.
  * @returns Uint8Array
  */
-export function exportGLB(cloud, { walls = [], name = "scan3d" } = {}) {
+export function exportGLB(cloud, { walls = [], name = "scan3d", surface = null, includePoints = true } = {}) {
     const chunks = [];
     let byteLength = 0;
     const bufferViews = [], accessors = [];
@@ -55,6 +43,7 @@ export function exportGLB(cloud, { walls = [], name = "scan3d" } = {}) {
     };
     const nodes = [], meshes = [], materials = [];
 
+    if (includePoints) {
     const pos = toYUp(cloud.positions);
     const mm = minMax3(pos);
     const posView = add(pos, 34962);
@@ -69,11 +58,27 @@ export function exportGLB(cloud, { walls = [], name = "scan3d" } = {}) {
         attributes.COLOR_0 = accessors.length - 1;
     }
     materials.push({ name: "pontos", pbrMetallicRoughness: { baseColorFactor: [1, 1, 1, 1], metallicFactor: 0, roughnessFactor: 1 }, extensions: { KHR_materials_unlit: {} } });
-    meshes.push({ name: "nuvem", primitives: [{ attributes, mode: 0, material: 0 }] });
-    nodes.push({ name: "Nuvem de pontos", mesh: 0 });
+    meshes.push({ name: "nuvem", primitives: [{ attributes, mode: 0, material: materials.length - 1 }] });
+    nodes.push({ name: "Nuvem de pontos", mesh: meshes.length - 1 });
+    }
+
+    if (surface?.indices?.length) {
+        for (const g of colorGroups(surface)) {
+            materials.push({ name: `superficie-${g.color.join("-")}`, pbrMetallicRoughness: { baseColorFactor: [...g.color.map((v) => srgbToLinear(v / 255)), 1], metallicFactor: 0, roughnessFactor: 1 }, doubleSided: true });
+            const p = toYUp(g.positions), m2 = minMax3(p);
+            const pv = add(p, 34962);
+            accessors.push({ bufferView: pv, componentType: 5126, count: p.length / 3, type: "VEC3", min: m2.min, max: m2.max });
+            const pa = accessors.length - 1;
+            const iv = add(g.indices, 34963);
+            accessors.push({ bufferView: iv, componentType: 5125, count: g.indices.length, type: "SCALAR" });
+            meshes.push({ name: "superficie", primitives: [{ attributes: { POSITION: pa }, indices: accessors.length - 1, material: materials.length - 1 }] });
+            nodes.push({ name: "Superfície escaneada", mesh: meshes.length - 1 });
+        }
+    }
 
     if (walls.length) {
         materials.push({ name: "parede", pbrMetallicRoughness: { baseColorFactor: [0.85, 0.87, 0.9, 0.55], metallicFactor: 0, roughnessFactor: 0.9 }, alphaMode: "BLEND", doubleSided: true });
+        const wallMat = materials.length - 1;
         for (const w of walls) {
             const box = wallBox(w);
             const p = toYUp(box.positions), m2 = minMax3(p);
@@ -82,7 +87,7 @@ export function exportGLB(cloud, { walls = [], name = "scan3d" } = {}) {
             const pa = accessors.length - 1;
             const iv = add(box.indices, 34963);
             accessors.push({ bufferView: iv, componentType: 5125, count: box.indices.length, type: "SCALAR" });
-            meshes.push({ name: w.id || "parede", primitives: [{ attributes: { POSITION: pa }, indices: accessors.length - 1, material: 1 }] });
+            meshes.push({ name: w.id || "parede", primitives: [{ attributes: { POSITION: pa }, indices: accessors.length - 1, material: wallMat }] });
             nodes.push({ name: `Parede ${w.id || ""}`.trim(), mesh: meshes.length - 1 });
         }
     }
@@ -98,6 +103,8 @@ export function exportGLB(cloud, { walls = [], name = "scan3d" } = {}) {
     };
     return packGLB(json, chunks, byteLength);
 }
+
+function srgbToLinear(c) { return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
 
 function packGLB(json, chunks, byteLength) {
     let jsonBytes = enc.encode(JSON.stringify(json));
@@ -155,7 +162,7 @@ const MAX_POINTS_PER_GEOMETRY = 500000; // mesmo limite do parser LAS do xeokit-
  * @param lib { XKTModel, writeXKTModelToArrayBuffer } — bundle vendor/xkt-points.js
  * @returns Promise<ArrayBuffer>
  */
-export async function exportXKT(cloud, { walls = [], name = "Scan3D", lib } = {}) {
+export async function exportXKT(cloud, { walls = [], name = "Scan3D", lib, surface = null, includePoints = true } = {}) {
     if (!lib) lib = await import("../vendor/xkt-points.js");
     const { XKTModel, writeXKTModelToArrayBuffer } = lib;
     const model = new XKTModel({ modelId: name });
@@ -164,7 +171,7 @@ export async function exportXKT(cloud, { walls = [], name = "Scan3D", lib } = {}
 
     const pos = toYUp(cloud.positions);
     const meshIds = [];
-    for (let s = 0, k = 0; s < cloud.count; s += MAX_POINTS_PER_GEOMETRY, k++) {
+    for (let s = 0, k = 0; includePoints && s < cloud.count; s += MAX_POINTS_PER_GEOMETRY, k++) {
         const e = Math.min(cloud.count, s + MAX_POINTS_PER_GEOMETRY);
         const colors = new Uint8Array((e - s) * 4);
         for (let i = s; i < e; i++) {
@@ -177,8 +184,21 @@ export async function exportXKT(cloud, { walls = [], name = "Scan3D", lib } = {}
         model.createMesh({ meshId: `nuvem-m${k}`, geometryId: `nuvem-g${k}` });
         meshIds.push(`nuvem-m${k}`);
     }
-    model.createEntity({ entityId: "scan3d-nuvem", meshIds });
-    model.createMetaObject({ metaObjectId: "scan3d-nuvem", metaObjectType: "PointCloud", metaObjectName: "Nuvem de pontos", parentMetaObjectId: rootId });
+    if (meshIds.length) {
+        model.createEntity({ entityId: "scan3d-nuvem", meshIds });
+        model.createMetaObject({ metaObjectId: "scan3d-nuvem", metaObjectType: "PointCloud", metaObjectName: "Nuvem de pontos", parentMetaObjectId: rootId });
+    }
+
+    if (surface?.indices?.length) {
+        const sIds = [];
+        colorGroups(surface).forEach((g, i) => {
+            model.createGeometry({ geometryId: `sup-g${i}`, primitiveType: "triangles", positions: toYUp(g.positions), indices: g.indices });
+            model.createMesh({ meshId: `sup-m${i}`, geometryId: `sup-g${i}`, color: g.color.map((v) => v / 255), opacity: 1 });
+            sIds.push(`sup-m${i}`);
+        });
+        model.createEntity({ entityId: "scan3d-superficie", meshIds: sIds });
+        model.createMetaObject({ metaObjectId: "scan3d-superficie", metaObjectType: "IfcBuildingElementProxy", metaObjectName: "Superfície escaneada", parentMetaObjectId: rootId });
+    }
 
     walls.forEach((w, i) => {
         const box = wallBox(w);
@@ -186,7 +206,7 @@ export async function exportXKT(cloud, { walls = [], name = "Scan3D", lib } = {}
         model.createGeometry({ geometryId: gid, primitiveType: "triangles", positions: toYUp(box.positions), indices: box.indices });
         model.createMesh({ meshId: mid, geometryId: gid, color: [0.82, 0.85, 0.9], opacity: 0.5 });
         model.createEntity({ entityId: eid, meshIds: [mid] });
-        model.createMetaObject({ metaObjectId: eid, metaObjectType: "IfcWall", metaObjectName: `Parede ${w.id || i + 1} (e=${Math.round(w.thickness * 100)} cm)`, parentMetaObjectId: rootId });
+        model.createMetaObject({ metaObjectId: eid, metaObjectType: "IfcWall", metaObjectName: `Parede ${w.id || i + 1}${w.kind === "arc" ? " curva" : ""}${w.lean ? " inclinada" : ""} (e=${Math.round(w.thickness * 100)} cm)`, parentMetaObjectId: rootId });
     });
 
     await model.finalize();
@@ -210,6 +230,6 @@ export function exportMetadata({ cloud, walls, footprint, height, fileName }) {
         peDireito: height,
         areaPiso: footprint?.area ?? null,
         contornoPiso: footprint?.polygon ?? [],
-        paredes: walls.map((w) => ({ id: w.id, a: w.a, b: w.b, espessura: w.thickness, altura: w.height, comprimento: Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]), facesMedidas: w.paired ? 2 : 1 }))
+        paredes: walls.map((w) => ({ id: w.id, tipo: w.kind === "arc" ? "curva" : "reta", a: w.a, b: w.b, ...(w.m ? { meio: w.m } : {}), espessura: w.thickness, altura: w.height, inclinacao: w.lean || 0, comprimento: wallLength(w), facesMedidas: w.paired ? 2 : 1 }))
     }, null, 2));
 }

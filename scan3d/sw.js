@@ -7,7 +7,7 @@
 // - three.js do CDN (URL com versão fixa): cache primeiro.
 // Mude CACHE_VERSION só se quiser forçar a limpeza completa do cache nos aparelhos.
 
-const CACHE_VERSION = "scan3d-v1";
+const CACHE_VERSION = "scan3d-v2";
 const THREE = "https://cdn.jsdelivr.net/npm/three@0.170.0/";
 
 const PRECACHE = [
@@ -22,6 +22,9 @@ const PRECACHE = [
     "/scan3d/core/walls.js",
     "/scan3d/core/exporters.js",
     "/scan3d/core/ifc-writer.js",
+    "/scan3d/core/walls-grid.js",
+    "/scan3d/core/wallgeom.js",
+    "/scan3d/core/surface.js",
     "/scan3d/vendor/xkt-points.js",
     "/scan3d/manifest.webmanifest",
     "/scan3d/icons/apple-touch-icon.png",

@@ -12,7 +12,7 @@ function createNullViewer(error) {
     return {
         ok: false, error,
         setCloud(c) { count = c ? c.count : 0; },
-        setWalls: noop, setCropBox: noop, setSlice: noop, fit: noop, setClipZ: noop, pick: () => null,
+        setWalls: noop, setSurface: noop, setCropBox: noop, setSlice: noop, fit: noop, setClipZ: noop, pick: () => null,
         addMeasure: () => 0, addMarker: noop, clearTemp: noop, clearMeasures: noop,
         setPointSize: noop, setColorMode: noop, resize: noop,
         get displayed() { return count; }
@@ -65,6 +65,7 @@ export function createViewer3D(canvas, labelsEl) {
         const w = canvas.clientWidth, h = canvas.clientHeight;
         if (!w || !h) return;
         renderer.setSize(w, h, false);
+        dirty = true;
         camera.aspect = w / h;
         if (w < 760) camera.setViewOffset(w, h, 0, h * 0.23, w, h); else camera.clearViewOffset();
         camera.updateProjectionMatrix();
@@ -83,7 +84,7 @@ export function createViewer3D(canvas, labelsEl) {
         const col = new Float32Array(n * 3);
         for (let j = 0; j < n; j++) {
             const i = idx ? idx[j] : j;
-            if (colorMode === "rgb" && cloud.colors) {
+            if ((colorMode === "rgb" || colorMode === "mesh") && cloud.colors) {
                 col[j * 3] = cloud.colors[i * 3] / 255; col[j * 3 + 1] = cloud.colors[i * 3 + 1] / 255; col[j * 3 + 2] = cloud.colors[i * 3 + 2] / 255;
             } else {
                 const c = heightColor((cloud.positions[i * 3 + 2] - zmin) / Math.max(zmax - zmin, 1e-6));
@@ -125,10 +126,37 @@ export function createViewer3D(canvas, labelsEl) {
         grid.position.set((bb.min.x + bb.max.x) / 2, (bb.min.y + bb.max.y) / 2, Math.min(0, bb.min.z));
         const span = Math.max(bb.max.x - bb.min.x, bb.max.y - bb.min.y, 2);
         grid.scale.setScalar(Math.ceil(span / 20 + 0.5));
+        applyMode();
         if (!keepCamera) fit();
     }
 
+    let surfaceMesh = null;
+    function setSurface(surf) {
+        if (surfaceMesh) { scene.remove(surfaceMesh); surfaceMesh.geometry.dispose(); surfaceMesh.material.dispose(); surfaceMesh = null; }
+        if (!surf?.indices?.length) { applyMode(); return; }
+        const nt = surf.indices.length / 3;
+        const pos = new Float32Array(nt * 9), col = new Float32Array(nt * 9);
+        for (let t = 0; t < nt; t++) for (let k = 0; k < 3; k++) {
+            const v = surf.indices[t * 3 + k];
+            pos[t * 9 + k * 3] = surf.positions[v * 3]; pos[t * 9 + k * 3 + 1] = surf.positions[v * 3 + 1]; pos[t * 9 + k * 3 + 2] = surf.positions[v * 3 + 2];
+            col[t * 9 + k * 3] = surf.colors[t * 3] / 255; col[t * 9 + k * 3 + 1] = surf.colors[t * 3 + 1] / 255; col[t * 9 + k * 3 + 2] = surf.colors[t * 3 + 2] / 255;
+        }
+        const g = new THREE.BufferGeometry();
+        g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+        g.setAttribute("color", new THREE.BufferAttribute(col, 3));
+        surfaceMesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, clippingPlanes: clipPlanes }));
+        scene.add(surfaceMesh);
+        applyMode();
+    }
+    function applyMode() {
+        const meshMode = colorMode === "mesh" && surfaceMesh;
+        if (surfaceMesh) surfaceMesh.visible = !!meshMode;
+        if (points) points.visible = !meshMode;
+    }
+
     function refreshColors() {
+        applyMode();
+        if (colorMode === "mesh") return;
         if (!points || !cloudRef) return;
         const { zmin, zmax } = points.geometry.userData;
         points.geometry.setAttribute("color", new THREE.BufferAttribute(buildColors(cloudRef, displayIndex, zmin, zmax), 3));
@@ -158,6 +186,7 @@ export function createViewer3D(canvas, labelsEl) {
         clipPlanes.length = 0;
         if (z !== null && z !== undefined) clipPlanes.push(new THREE.Plane(new THREE.Vector3(0, 0, -1), z));
         if (points) points.material.needsUpdate = true;
+        if (surfaceMesh) surfaceMesh.material.needsUpdate = true;
         groupWalls.traverse((o) => { if (o.material) o.material.needsUpdate = true; });
     }
 
@@ -203,6 +232,10 @@ export function createViewer3D(canvas, labelsEl) {
         raycaster.setFromCamera(ndc, camera);
         const dist = camera.position.distanceTo(controls.target);
         raycaster.params.Points.threshold = Math.max(0.005, dist * 0.006);
+        if (surfaceMesh?.visible) {
+            const h = raycaster.intersectObject(surfaceMesh, false)[0];
+            return h ? [h.point.x, h.point.y, h.point.z] : null;
+        }
         const hits = raycaster.intersectObject(points, false);
         if (!hits.length) return null;
         // entre os pontos sob o cursor, o mais próximo da câmera
@@ -239,8 +272,15 @@ export function createViewer3D(canvas, labelsEl) {
     function clearMeasures() { groupMeasure.clear(); labels.splice(0).forEach((l) => l.el.remove()); }
 
     const tmp = new THREE.Vector3();
+    // desenha só quando algo muda (economiza bateria no celular e não trava em GPUs fracas)
+    let dirty = true;
+    controls.addEventListener("change", () => { dirty = true; });
     function loop() {
-        controls.update();
+        requestAnimationFrame(loop);
+        const moved = controls.update();
+        if (!dirty && !moved) return;
+        dirty = false;
+        if (canvas.offsetParent === null) { dirty = true; return; } // aba 3D oculta: desenha quando voltar
         // marcadores com tamanho constante na tela
         const k = camera.position.distanceTo(controls.target) * 0.008;
         for (const o of groupMeasure.children) if (o.userData.marker) o.scale.setScalar(k);
@@ -253,7 +293,6 @@ export function createViewer3D(canvas, labelsEl) {
             l.el.style.top = `${(-tmp.y * 0.5 + 0.5) * rect.height}px`;
         }
         renderer.render(scene, camera);
-        requestAnimationFrame(loop);
     }
     resize();
     loop();
@@ -261,12 +300,17 @@ export function createViewer3D(canvas, labelsEl) {
     // se a GPU for perdida depois (driver reiniciou, aba em segundo plano), tenta recuperar
     canvas.addEventListener("webglcontextlost", (e) => e.preventDefault());
 
-    return {
+    const api = {
         ok: true,
-        setCloud, setWalls, setCropBox, setSlice, fit, setClipZ, pick, addMeasure, addMarker, clearTemp, clearMeasures,
+        setCloud, setWalls, setSurface, setCropBox, setSlice, fit, setClipZ, pick, addMeasure, addMarker, clearTemp, clearMeasures,
         setPointSize(v) { pointSize = v; if (points) points.material.size = v; },
         setColorMode(m) { colorMode = m; refreshColors(); },
         resize,
         get displayed() { return displayIndex ? displayIndex.length : cloudRef?.count || 0; }
     };
+    // qualquer chamada da interface pede um novo quadro
+    for (const [k, fn] of Object.entries(api)) {
+        if (typeof fn === "function" && k !== "pick") api[k] = (...args) => { const r = fn(...args); dirty = true; return r; };
+    }
+    return api;
 }

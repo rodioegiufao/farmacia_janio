@@ -4,7 +4,10 @@ import {
     toZUp, bounds, voxelDownsample, downsampleTo, removeOutliers, crop, levelFloor,
     horizontalSlice, transformCloud, rotationZ, heightPercentile
 } from "/scan3d/core/process.js";
-import { detectWalls, detectLineSegments, dominantAngle, footprint as computeFootprint } from "/scan3d/core/walls.js";
+import { footprint as computeFootprint } from "/scan3d/core/walls.js";
+import { detectWallsInCloud } from "/scan3d/core/walls-grid.js";
+import { wallLength } from "/scan3d/core/wallgeom.js";
+import { meshToSurface, surfaceToZUp, transformSurface, cropSurface, voxelSurface, limitTriangles } from "/scan3d/core/surface.js";
 import { exportGLB, exportPLY, exportXKT, exportMetadata } from "/scan3d/core/exporters.js";
 import { buildIFC } from "/scan3d/core/ifc-writer.js";
 import { createViewer3D } from "/scan3d/viewer3d.js";
@@ -17,7 +20,7 @@ const MAX_WORKING_POINTS = /iPhone|iPad|Android/i.test(navigator.userAgent) ? 3_
 
 const state = {
     fileName: "", source: "", parsed: null, // nuvem como veio do arquivo (antes do eixo)
-    cloud: null, history: [], leveled: false,
+    cloud: null, history: [], leveled: false, surface: null, parsedSurface: null, voxelCache: null,
     walls: [], footprint: null, slice: null, selected: null,
     measuring: false, measureA: null, measures: [], cropBox: null
 };
@@ -60,12 +63,13 @@ function updateUI() {
 }
 
 function pushHistory() {
-    state.history.push({ cloud: state.cloud, leveled: state.leveled, walls: state.walls.map((w) => ({ ...w })), footprint: state.footprint, slice: state.slice });
+    state.history.push({ cloud: state.cloud, surface: state.surface, leveled: state.leveled, walls: state.walls.map((w) => ({ ...w })), footprint: state.footprint, slice: state.slice });
     if (state.history.length > 4) state.history.shift();
 }
 
 function setCloud(cloud, { keepCamera = false, note = "" } = {}) {
     state.cloud = cloud;
+    state.voxelCache = null;
     viewer.setCloud(cloud, { keepCamera });
     if (!state.slice) plan.setData({ slice: topView(cloud), walls: state.walls, footprint: state.footprint });
     showInfo(note);
@@ -144,13 +148,14 @@ async function importFile(file) {
         const buffer = await file.arrayBuffer();
         setStatus("Interpretando o arquivo…", "busy"); await nextFrame();
         const result = parseFile(file.name, buffer);
-        let cloud, note = "";
+        let cloud, note = "", surface = null;
         if (result.kind === "mesh") {
             const spacing = num("meshSpacing", 0.02);
             setStatus(`Malha recebida: amostrando a superfície a cada ${spacing * 100} cm…`, "busy"); await nextFrame();
             const textures = await decodeTextures(result.mesh);
             cloud = meshToCloud(result.mesh, { spacing, textures, maxPoints: MAX_WORKING_POINTS });
-            note = textures.size ? "Cores obtidas da textura da malha." : "";
+            surface = meshToSurface(result.mesh, cloud.origin, textures);
+            note = (textures.size ? "Cores obtidas da textura da malha. " : "") + `Malha com ${fmt.format(surface.indices.length / 3)} triângulos (vai para o IFC/XKT).`;
         } else cloud = result.cloud;
         if (cloud.count > MAX_WORKING_POINTS) {
             setStatus(`Nuvem com ${fmt.format(cloud.count)} pontos: reduzindo para trabalhar no navegador…`, "busy"); await nextFrame();
@@ -161,12 +166,14 @@ async function importFile(file) {
         state.fileName = file.name;
         state.source = cloud.source;
         state.parsed = cloud;
+        state.parsedSurface = surface;
         state.history = [];
         state.leveled = false;
         clearWalls();
         clearMeasures();
         $("upAxis").value = cloud.upAxis;
         setCloud(toZUp(cloud, cloud.upAxis), { note });
+        setSurface(surfaceToZUp(surface, cloud.upAxis));
         setCeilingHidden(false);
         showTab("3d");
         if (!viewer.ok) plan.fit();
@@ -190,6 +197,7 @@ $("upAxis").addEventListener("change", () => {
     run("Trocando eixo vertical…", async () => {
         state.history = []; state.leveled = false; clearWalls();
         setCloud(toZUp(state.parsed, $("upAxis").value));
+        setSurface(surfaceToZUp(state.parsedSurface, $("upAxis").value));
         setStatus("Eixo vertical alterado. Nivele o piso novamente.", "good");
     });
 });
@@ -204,6 +212,7 @@ function doLevel() {
     if (!h) { const p = heightPercentile(r.cloud, 0.995); if (p > 1.8 && p < 8) h = p; }
     if (h) $("height").value = h.toFixed(2);
     setCloud(r.cloud, { keepCamera: false });
+    setSurface(transformSurface(state.surface, r.R, r.t));
     setCeilingHidden(!!h);
     return { ...r, height: h };
 }
@@ -218,10 +227,11 @@ $("level").addEventListener("click", () => run("Procurando o plano do piso (RANS
 $("align").addEventListener("click", () => run("Calculando a direção das paredes…", async () => {
     pushHistory();
     if (!state.leveled) doLevel();
-    const segs = detectLineSegments(horizontalSlice(state.cloud, num("sliceZ0", 1.1), num("sliceZ1", 1.6)), { maxLines: 25 });
-    if (!segs.length) throw new Error("Não encontrei paredes na fatia. Ajuste a faixa de altura.");
-    const ang = dominantAngle(segs);
+    const res = detectWallsInCloud(state.cloud, { z0: num("sliceZ0", 0.3), z1: num("sliceZ1", 2.2), measureHeight: false, inclined: false });
+    if (!res.walls.some((w) => w.kind === "line")) throw new Error("Não encontrei paredes retas. Ajuste a faixa de altura.");
+    const ang = res.angle;
     setCloud(transformCloud(state.cloud, rotationZ(-ang)), { keepCamera: true });
+    setSurface(transformSurface(state.surface, rotationZ(-ang)));
     clearWalls();
     setStatus(`Nuvem girada ${(-ang * 180 / Math.PI).toFixed(1)}°: paredes paralelas aos eixos X/Y.`, "good");
 }));
@@ -244,6 +254,7 @@ $("undo").addEventListener("click", () => {
     const h = state.history.pop();
     if (!h) return;
     state.leveled = h.leveled; state.walls = h.walls; state.footprint = h.footprint; state.slice = h.slice; state.selected = null;
+    setSurface(h.surface);
     setCloud(h.cloud, { keepCamera: true });
     refreshWallsEverywhere();
     setStatus("Desfeito.", "good");
@@ -283,6 +294,7 @@ $("cropApply").addEventListener("click", () => run("Recortando…", async () => 
     const out = crop(state.cloud, state.cropBox);
     if (!out.count) throw new Error("O recorte não deixou nenhum ponto.");
     setCloud(out);
+    setSurface(cropSurface(state.surface, state.cropBox));
     $("cropBox").hidden = true; viewer.setCropBox(null);
     setStatus(`Recorte aplicado: ${fmt.format(before)} → ${fmt.format(out.count)} pontos.`, "good");
 }));
@@ -333,17 +345,17 @@ function renderWalls() {
     ul.innerHTML = "";
     let total = 0;
     for (const w of state.walls) {
-        const L = Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]);
+        const L = wallLength(w);
         total += L;
         const li = document.createElement("li");
         li.className = w.id === state.selected ? "sel" : "";
-        li.innerHTML = `<span>${w.id}${w.paired ? "" : ' <span class="one" title="Só uma face medida: espessura adotada">1 face</span>'}</span><span>${L.toFixed(2)} m · e ${Math.round(w.thickness * 100)} cm · h ${w.height.toFixed(2)} m</span>`;
+        li.innerHTML = `<span>${w.id}${w.paired ? "" : ' <span class="one" title="Só uma face medida: espessura adotada">1 face</span>'}</span><span>${w.kind === "arc" ? "curva · " : ""}${w.lean ? `incl. ${(Math.atan(Math.abs(w.lean)) * 180 / Math.PI).toFixed(0)}° · ` : ""}${L.toFixed(2)} m · e ${Math.round(w.thickness * 100)} cm · h ${w.height.toFixed(2)} m</span>`;
         li.addEventListener("click", () => selectWall(w.id));
         ul.appendChild(li);
     }
     const fp = state.footprint;
     $("wallSummary").textContent = state.walls.length || fp
-        ? `${state.walls.length} paredes · ${total.toFixed(2)} m lineares${fp?.area ? `\nÁrea do piso: ${fp.area.toFixed(2)} m² · pé-direito ${num("height", 2.8).toFixed(2)} m` : ""}\nAmarelo / “1 face”: só uma face medida — espessura padrão, eixo deslocado para fora`
+        ? `${state.walls.length} paredes · ${total.toFixed(2)} m lineares${fp?.area ? `\nÁrea do piso: ${fp.area.toFixed(2)} m² · pé-direito ${num("height", 2.8).toFixed(2)} m` : ""}\nAmarelo / “1 face”: só uma face medida (espessura padrão) · azul: curva · laranja: inclinada (topo tracejado)`
         : "";
     updateUI();
 }
@@ -360,20 +372,20 @@ function selectWall(id) {
 $("detect").addEventListener("click", () => run("Detectando paredes na fatia horizontal…", async () => {
     pushHistory();
     if (!state.leveled) { setStatus("Nivelando o piso antes…", "busy"); await nextFrame(); doLevel(); }
-    const z0 = num("sliceZ0", 1.1), z1 = num("sliceZ1", 1.6);
-    let slice = horizontalSlice(state.cloud, z0, z1);
-    if (slice.length < 200) throw new Error(`Poucos pontos entre ${z0} e ${z1} m. Ajuste a faixa da fatia.`);
-    const height = num("height", 2.8);
-    const opts = { height, defaultThickness: num("defThk", 15) / 100, orthogonal: $("ortho").checked };
-    let res = detectWalls(slice, opts);
+    const z0 = num("sliceZ0", 0.3), z1 = num("sliceZ1", 2.2);
+    if (!(z1 - z0 >= 0.6)) throw new Error("Use uma faixa de altura de pelo menos 60 cm (ex.: 0,30 a 2,20 m).");
+    const opts = { z0, z1, height: num("height", 2.8), defaultThickness: num("defThk", 15) / 100, orthogonal: $("ortho").checked, curves: $("curves").checked, inclined: $("curves").checked };
+    let res = detectWallsInCloud(state.cloud, opts);
     let rotated = 0;
     // paredes ortogonais: deixa a planta alinhada aos eixos X/Y (fica reta no Revit)
     if (opts.orthogonal && res.walls.length && Math.abs(res.angle) > 0.5 * Math.PI / 180) {
         rotated = -res.angle;
         setCloud(transformCloud(state.cloud, rotationZ(rotated)), { keepCamera: true });
-        slice = horizontalSlice(state.cloud, z0, z1);
-        res = detectWalls(slice, opts);
+        setSurface(transformSurface(state.surface, rotationZ(rotated)));
+        setStatus("Planta alinhada aos eixos — refinando as paredes…", "busy"); await nextFrame();
+        res = detectWallsInCloud(state.cloud, opts);
     }
+    const slice = res.display;
     // contorno do piso: pontos até 6 cm do piso (+ fatia, para cobrir áreas sem leitura do chão)
     const P = state.cloud.positions, floorPts = [];
     for (let i = 0; i < state.cloud.count; i++) if (Math.abs(P[i * 3 + 2]) < 0.06) floorPts.push(P[i * 3], P[i * 3 + 1]);
@@ -382,14 +394,14 @@ $("detect").addEventListener("click", () => run("Detectando paredes na fatia hor
     state.walls = res.walls;
     state.slice = slice;
     state.selected = null;
-    const bb = bounds(state.cloud.positions);
-    viewer.setSlice(z0, z1, bb);
+    viewer.setSlice(null);
     refreshWallsEverywhere();
     showTab("plan");
     plan.fit();
     const one = res.walls.filter((w) => !w.paired).length;
+    const curved = res.walls.filter((w) => w.kind === "arc").length, leaning = res.walls.filter((w) => w.lean).length;
     setStatus(res.walls.length
-        ? `${res.walls.length} paredes detectadas (${res.walls.length - one} com espessura medida)${rotated ? `; planta girada ${(rotated * 180 / Math.PI).toFixed(1)}° para ficar alinhada aos eixos` : ""}. Ajuste na planta: toque para selecionar, arraste as pontas.`
+        ? `${res.walls.length} paredes detectadas (${res.walls.length - one} com espessura medida${curved ? `, ${curved} curvas` : ""}${leaning ? `, ${leaning} inclinadas` : ""})${rotated ? `; planta girada ${(rotated * 180 / Math.PI).toFixed(1)}° para ficar alinhada aos eixos` : ""}. Ajuste na planta: toque para selecionar, arraste as pontas.`
         : "Nenhuma parede detectada. Tente alinhar às paredes ou mudar a fatia.", res.walls.length ? "good" : "error");
 }));
 
@@ -411,37 +423,57 @@ document.addEventListener("keydown", (e) => {
 });
 $("selThk").addEventListener("change", () => { const w = state.walls.find((x) => x.id === state.selected); if (w) { w.thickness = Math.max(0.03, num("selThk", 15) / 100); refreshWallsEverywhere(); } });
 $("selH").addEventListener("change", () => { const w = state.walls.find((x) => x.id === state.selected); if (w) { w.height = Math.max(0.1, num("selH", 2.8)); w.manualHeight = true; refreshWallsEverywhere(); } });
-$("height").addEventListener("change", () => {
-    const h = num("height", 2.8);
-    for (const w of state.walls) if (!w.manualHeight) w.height = h;
-    refreshWallsEverywhere();
-});
+$("height").addEventListener("change", () => refreshWallsEverywhere()); // pé-direito do ambiente; paredes mantêm a altura medida
 
 // ---------------------------------------------------------------------------
 // 5. Exportar
 // ---------------------------------------------------------------------------
+function setSurface(surf) {
+    state.surface = surf || null;
+    viewer.setSurface(state.surface);
+    const opt = $("colorMode").querySelector('option[value="mesh"]');
+    if (opt) opt.disabled = !state.surface;
+    if (!state.surface && $("colorMode").value === "mesh") { $("colorMode").value = "rgb"; viewer.setColorMode("rgb"); }
+}
+
+/** Superfície para exportar: malha importada (simplificada) ou superfície de voxels da nuvem. */
+async function exportSurface() {
+    if (!$("expSurface").checked) return null;
+    if (state.surface) return limitTriangles(state.surface, 250000);
+    if (!state.voxelCache) {
+        setStatus("Gerando a superfície a partir da nuvem (voxels)…", "busy"); await nextFrame();
+        state.voxelCache = voxelSurface(state.cloud, { cell: 0.06, maxTriangles: 300000 });
+    }
+    return state.voxelCache;
+}
+
 $("expGLB").addEventListener("click", () => run("Gerando GLB…", async () => {
-    const msg = await deliver(exportGLB(state.cloud, { walls: state.walls, name: $("projName").value }), `${baseName()}.glb`, "model/gltf-binary");
-    setStatus(`GLB: ${msg}. Nuvem em pontos${state.walls.length ? ` + ${state.walls.length} paredes` : ""}, Y para cima.`, "good");
+    const surface = await exportSurface();
+    const msg = await deliver(exportGLB(state.cloud, { walls: state.walls, name: $("projName").value, surface, includePoints: !surface }), `${baseName()}.glb`, "model/gltf-binary");
+    setStatus(`GLB: ${msg}. ${surface ? "Superfície escaneada" : "Nuvem em pontos"}${state.walls.length ? ` + ${state.walls.length} paredes` : ""}, Y para cima.`, "good");
 }));
 $("expPLY").addEventListener("click", () => run("Gerando PLY…", async () => {
     const msg = await deliver(exportPLY(state.cloud), `${baseName()}-tratada.ply`, "application/octet-stream");
     setStatus(`PLY: ${msg}. Abre no CloudCompare e no ReCap (para levar ao Revit como RCP).`, "good");
 }));
 $("expXKT").addEventListener("click", () => run("Gerando XKT (xeokit)…", async () => {
-    const buf = await exportXKT(state.cloud, { walls: state.walls, name: $("projName").value });
+    const surface = await exportSurface();
+    const buf = await exportXKT(state.cloud, { walls: state.walls, name: $("projName").value, surface, includePoints: !surface });
     const msg = await deliver(buf, `${baseName()}.xkt`, "application/octet-stream");
     setStatus(`XKT: ${msg}. Mesmo formato dos modelos do viewer 3Datt.`, "good");
 }));
 $("expIFC").addEventListener("click", () => run("Gerando IFC4…", async () => {
-    if (!state.walls.length && !state.footprint && !$("ifcCloud").checked) throw new Error("Detecte as paredes (passo 4) ou marque “Incluir nuvem no IFC”.");
+    const surface = await exportSurface();
+    if (!state.walls.length && !state.footprint && !surface && !$("ifcCloud").checked) throw new Error("Detecte as paredes (passo 4) ou marque “Incluir superfície escaneada”.");
+    setStatus("Escrevendo o IFC…", "busy"); await nextFrame();
     const text = buildIFC({
+        surface,
         projectName: $("projName").value, spaceName: $("spaceName").value, fileName: `${baseName()}.ifc`,
         walls: state.walls, floor: state.footprint, height: num("height", 2.8),
         cloud: state.cloud, includeCloud: $("ifcCloud").checked, origin: state.cloud.origin
     });
     const msg = await deliver(new Blob([text], { type: "application/x-step" }), `${baseName()}.ifc`, "application/x-step");
-    setStatus(`IFC4: ${msg}. ${state.walls.length} IfcWall${state.footprint ? ", IfcSlab e IfcSpace" : ""}${$("ifcCloud").checked ? " + nuvem" : ""}.`, "good");
+    setStatus(`IFC4: ${msg}. ${state.walls.length} IfcWall${state.footprint ? ", IfcSlab e IfcSpace" : ""}${surface ? ` + superfície escaneada (${fmt.format(surface.indices.length / 3)} triângulos)` : ""}${$("ifcCloud").checked ? " + nuvem" : ""}. Abre no viewer 3D do site.`, "good");
 }));
 $("expJSON").addEventListener("click", () => run("Gerando relatório…", async () => {
     const msg = await deliver(exportMetadata({ cloud: state.cloud, walls: state.walls, footprint: state.footprint, height: num("height", 2.8), fileName: state.fileName }), `${baseName()}-levantamento.json`, "application/json");

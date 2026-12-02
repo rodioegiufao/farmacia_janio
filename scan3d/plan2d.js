@@ -1,4 +1,6 @@
 // Planta 2D: fatia horizontal da nuvem + paredes editáveis (selecionar, arrastar pontas, desenhar, excluir).
+// Paredes retas e curvas (arco: arraste o ponto do meio para mudar a curvatura); inclinadas mostram o topo tracejado.
+import { wallOutline, wallLength, wallMidpoint, distanceToWall, wallTopOffsets, moveArcEnd } from "./core/wallgeom.js";
 
 export function createPlanEditor(canvas, { onChange, onSelect, getDefaults }) {
     const ctx = canvas.getContext("2d");
@@ -38,12 +40,6 @@ export function createPlanEditor(canvas, { onChange, onSelect, getDefaults }) {
         draw();
     }
 
-    function wallCorners(w) {
-        const dx = w.b[0] - w.a[0], dy = w.b[1] - w.a[1], L = Math.hypot(dx, dy) || 1;
-        const nx = -dy / L * w.thickness / 2, ny = dx / L * w.thickness / 2;
-        return [[w.a[0] + nx, w.a[1] + ny], [w.b[0] + nx, w.b[1] + ny], [w.b[0] - nx, w.b[1] - ny], [w.a[0] - nx, w.a[1] - ny]];
-    }
-
     function draw() {
         const W = canvas.width, H = canvas.height;
         ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -81,30 +77,44 @@ export function createPlanEditor(canvas, { onChange, onSelect, getDefaults }) {
         // paredes
         for (const wall of walls) {
             const sel = wall.id === selected;
-            const c = wallCorners(wall).map(([x, y]) => toScreen(x, y));
+            const c = wallOutline(wall).map(([x, y]) => toScreen(x, y));
             ctx.beginPath(); c.forEach(([sx, sy], i) => (i ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy))); ctx.closePath();
-            ctx.fillStyle = sel ? "#56fbbf66" : wall.paired ? "#d9e4ef40" : "#ffd58a3a";
+            const color = sel ? "#56fbbf" : wall.lean ? "#ff9b7a" : wall.kind === "arc" ? "#8fd0ff" : wall.paired ? "#d9e4ef" : "#ffd58a";
+            ctx.fillStyle = color + (sel ? "66" : "40");
             ctx.fill();
             ctx.lineWidth = sel ? 2 : 1.2;
-            ctx.strokeStyle = sel ? "#56fbbf" : wall.paired ? "#d9e4ef" : "#ffd58a";
+            ctx.strokeStyle = color;
             ctx.stroke();
+            if (wall.lean) { // topo do muro inclinado
+                const top = wallTopOffsets(wall);
+                ctx.setLineDash([5, 4]); ctx.beginPath();
+                top.path.forEach(([x, y], i) => { const [sx, sy] = toScreen(x, y); i ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy); });
+                ctx.stroke(); ctx.setLineDash([]);
+            }
             const [ax, ay] = toScreen(...wall.a), [bx, by] = toScreen(...wall.b);
-            const L = Math.hypot(wall.b[0] - wall.a[0], wall.b[1] - wall.a[1]);
-            if (Math.hypot(bx - ax, by - ay) > 60) {
+            const L = wallLength(wall);
+            if (L * scale > 60) {
+                const mid = wallMidpoint(wall);
+                const [mx, my] = toScreen(...mid.p);
                 ctx.save();
-                ctx.translate((ax + bx) / 2, (ay + by) / 2);
-                let ang = Math.atan2(by - ay, bx - ax);
+                ctx.translate(mx, my);
+                let ang = Math.atan2(-mid.d[1], mid.d[0]);
                 if (ang > Math.PI / 2 || ang < -Math.PI / 2) ang += Math.PI;
                 ctx.rotate(ang);
                 ctx.font = "600 11px Inter,system-ui,sans-serif";
                 ctx.textAlign = "center";
                 ctx.fillStyle = sel ? "#b4ffe3" : "#e6eef6";
-                ctx.fillText(`${wall.id} · ${L.toFixed(2)} m · ${Math.round(wall.thickness * 100)} cm`, 0, -Math.max(8, wall.thickness * scale / 2 + 5));
+                const extra = (wall.kind === "arc" ? " · curva" : "") + (wall.lean ? ` · ${(Math.atan(Math.abs(wall.lean)) * 180 / Math.PI).toFixed(0)}°` : "");
+                ctx.fillText(`${wall.id} · ${L.toFixed(2)} m · ${Math.round(wall.thickness * 100)} cm${extra}`, 0, -Math.max(8, wall.thickness * scale / 2 + 5));
                 ctx.restore();
             }
-            if (sel) for (const [sx, sy] of [[ax, ay], [bx, by]]) {
-                ctx.beginPath(); ctx.arc(sx, sy, 7, 0, Math.PI * 2);
-                ctx.fillStyle = "#07131e"; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = "#56fbbf"; ctx.stroke();
+            if (sel) {
+                const handles = [[ax, ay], [bx, by]];
+                if (wall.kind === "arc" && wall.m) handles.push(toScreen(...wall.m));
+                handles.forEach(([sx, sy], i) => {
+                    ctx.beginPath(); ctx.arc(sx, sy, i === 2 ? 6 : 7, 0, Math.PI * 2);
+                    ctx.fillStyle = i === 2 ? "#56fbbf" : "#07131e"; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = "#56fbbf"; ctx.stroke();
+                });
             }
         }
 
@@ -150,9 +160,7 @@ export function createPlanEditor(canvas, { onChange, onSelect, getDefaults }) {
     function hitWall(p) {
         let best = null, bd = Infinity;
         for (const w of walls) {
-            const dx = w.b[0] - w.a[0], dy = w.b[1] - w.a[1], L2 = dx * dx + dy * dy || 1;
-            const t = Math.max(0, Math.min(1, ((p[0] - w.a[0]) * dx + (p[1] - w.a[1]) * dy) / L2));
-            const d = Math.hypot(p[0] - (w.a[0] + dx * t), p[1] - (w.a[1] + dy * t));
+            const d = distanceToWall(w, p);
             const lim = Math.max(w.thickness / 2, 10 / scale);
             if (d < lim && d < bd) { bd = d; best = w; }
         }
@@ -174,7 +182,8 @@ export function createPlanEditor(canvas, { onChange, onSelect, getDefaults }) {
         if (mode === "add") { drag = { type: "tap", start: s }; return; }
         const selWall = walls.find((w) => w.id === selected);
         if (selWall) {
-            for (const end of ["a", "b"]) {
+            for (const end of ["a", "b", "m"]) {
+                if (!selWall[end]) continue;
                 const [sx, sy] = toScreen(...selWall[end]);
                 if (Math.hypot(sx - s[0], sy - s[1]) < 16) { drag = { type: "end", wall: selWall, end, other: end === "a" ? "b" : "a" }; return; }
             }
@@ -204,7 +213,9 @@ export function createPlanEditor(canvas, { onChange, onSelect, getDefaults }) {
             if (Math.hypot(s[0] - drag.start[0], s[1] - drag.start[1]) > 4) drag.moved = true;
             draw();
         } else if (drag.type === "end") {
-            drag.wall[drag.end] = snap(toWorld(...s), drag.wall[drag.other]);
+            if (drag.end === "m") drag.wall.m = toWorld(...s);
+            else if (drag.wall.kind === "arc") moveArcEnd(drag.wall, drag.end, snap(toWorld(...s)));
+            else drag.wall[drag.end] = snap(toWorld(...s), drag.wall[drag.other]);
             drag.changed = true;
             draw();
         }
@@ -225,7 +236,7 @@ export function createPlanEditor(canvas, { onChange, onSelect, getDefaults }) {
                 if (Math.hypot(p[0] - drawStart[0], p[1] - drawStart[1]) > 0.05) {
                     const def = getDefaults();
                     const id = nextId();
-                    walls.push({ id, a: drawStart, b: p, thickness: def.thickness, height: def.height, paired: false, manual: true });
+                    walls.push({ id, kind: "line", a: drawStart, b: p, thickness: def.thickness, height: def.height, paired: false, manual: true, lean: 0 });
                     selected = id;
                     onChange?.(walls);
                     onSelect?.(walls[walls.length - 1]);

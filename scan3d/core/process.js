@@ -268,7 +268,7 @@ export function levelFloor(cloud, opts = {}) {
     const top = relevant[relevant.length - 1];
     if (top !== floor && top.height - floor.height > 1.8) ceiling = top;
     const height = ceiling ? ceiling.height - floor.height : null;
-    return { cloud: leveled, floor, ceiling, height, planes };
+    return { cloud: leveled, floor, ceiling, height, planes, R, t: [0, 0, floor.d] };
 }
 
 /** Pontos dentro de uma faixa de altura, projetados em XY (Float32Array [x,y,...]). */

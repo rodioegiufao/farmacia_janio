@@ -52,7 +52,7 @@
     <button id="tabPlan" role="tab" aria-selected="false">Planta</button>
   </div>
   <div class="view-tools">
-    <select id="colorMode" title="Cor dos pontos"><option value="rgb">Cor real</option><option value="height">Por altura</option></select>
+    <select id="colorMode" title="Exibição"><option value="rgb">Cor real</option><option value="height">Por altura</option><option value="mesh" disabled>Malha 3D</option></select>
     <label class="range" title="Tamanho do ponto">● <input id="pointSize" type="range" min="1" max="8" value="2"></label>
     <button id="ceiling" class="outline icon" data-needs="cloud" title="Ocultar teto (ver o interior)">⌂</button>
     <button id="fit" class="outline icon" title="Enquadrar">⤢</button>
@@ -129,12 +129,14 @@
   <section class="group" id="stepWalls">
     <label class="step"><b>4</b> Paredes e ambiente</label>
     <div class="grid2">
-      <label>Fatia de (m)<input id="sliceZ0" type="number" step="0.05" value="1.10"></label>
-      <label>até (m)<input id="sliceZ1" type="number" step="0.05" value="1.60"></label>
+      <label>Analisar de (m)<input id="sliceZ0" type="number" step="0.05" value="0.30"></label>
+      <label>até (m)<input id="sliceZ1" type="number" step="0.05" value="2.20"></label>
       <label>Espessura padrão (cm)<input id="defThk" type="number" step="1" value="15"></label>
       <label>Pé-direito (m)<input id="height" type="number" step="0.01" value="2.80"></label>
     </div>
-    <label class="check"><input id="ortho" type="checkbox" checked> Paredes ortogonais</label>
+    <label class="check"><input id="ortho" type="checkbox" checked> Retas ortogonais (alinha ao eixo principal)</label>
+    <label class="check"><input id="curves" type="checkbox" checked> Detectar paredes curvas e muros inclinados</label>
+    <small>Só conta como parede o que tem pontos em boa parte da faixa de altura — móveis e vegetação baixa ficam de fora.</small>
     <button id="detect" class="primary wide" data-needs="cloud">⌗ Detectar paredes</button>
     <div id="wallSummary" class="info"></div>
     <div class="actions plan-tools">
@@ -154,7 +156,8 @@
       <label class="full">Nome do levantamento<input id="projName" type="text" value="Levantamento Scan3D"></label>
       <label class="full">Ambiente<input id="spaceName" type="text" value="Ambiente 01"></label>
     </div>
-    <label class="check"><input id="ifcCloud" type="checkbox"> Incluir nuvem no IFC (até 100 mil pontos)</label>
+    <label class="check"><input id="expSurface" type="checkbox" checked> Incluir superfície escaneada colorida (aparece no viewer 3D do site)</label>
+    <label class="check"><input id="ifcCloud" type="checkbox"> Incluir também a nuvem no IFC (o viewer não exibe; útil em outros softwares)</label>
     <div class="exports">
       <button id="expIFC" class="primary" data-needs="cloud">IFC</button>
       <button id="expXKT" class="primary" data-needs="cloud">XKT</button>
@@ -162,7 +165,7 @@
       <button id="expPLY" class="outline" data-needs="cloud">PLY</button>
       <button id="expJSON" class="outline" data-needs="cloud">JSON</button>
     </div>
-    <small>IFC4: IfcWall, IfcSlab e IfcSpace com quantitativos. XKT abre no viewer 3Datt. GLB e XKT levam a nuvem e as paredes.</small>
+    <small>IFC4: IfcWall (retas, curvas e inclinadas), IfcSlab e IfcSpace com quantitativos + a superfície escaneada. Abre no viewer 3D do site (IFC ou XKT).</small>
   </section>
 
   <div id="status" role="status" class="status">Pronto. Importe um arquivo para começar.</div>

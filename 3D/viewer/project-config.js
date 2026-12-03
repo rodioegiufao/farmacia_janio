@@ -1163,7 +1163,7 @@ export const PROJECT_CONFIGS = {
                 authenticated: { enabled: true }
             },
             LEV_143_144: {
-                src: "/3D/lev_hu/143-144%20(PAV-1).glb",
+                src: "/3D/lev_hu/143-144-PAV1).glb",
                 label: "Levantamento — 143-144 (PAV-1)",
                 transform: {"position":[58.33,4.58,-15.86]},
                 public: { enabled: true },

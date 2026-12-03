@@ -1190,10 +1190,17 @@ export const PROJECT_CONFIGS = {
                 public: { enabled: true },
                 authenticated: { enabled: true }
             },
-            LEV_EXT_C: {
+            LEV_EXT_C_D: {
                 src: "/3D/lev_hu/Fora-C.glb",
                 label: "Levantamento — Externo C e D",
                 transform: {"position":[-10.5,1,-24.2]},
+                public: { enabled: true },
+                authenticated: { enabled: true }
+            },
+            LEV_EXT_C_B: {
+                src: "/3D/lev_hu/Fora-CB.glb",
+                label: "Levantamento — Externo C e B",
+                transform: {"position":[81.1,1.22,8]},
                 public: { enabled: true },
                 authenticated: { enabled: true }
             },

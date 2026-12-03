@@ -1151,7 +1151,7 @@ export const PROJECT_CONFIGS = {
             LEV_139_140: {
                 src: "/3D/lev_hu/139-140%20(PAV-1).glb",
                 label: "Levantamento — 139-140 (PAV-1)",
-                transform: {"position":[48,4.51,-15.85],"rotation":[0,-90,0]},
+                transform: {"position":[51.35,4.51,-15.85],"rotation":[0,-90,0]},
                 public: { enabled: true },
                 authenticated: { enabled: true }
             },

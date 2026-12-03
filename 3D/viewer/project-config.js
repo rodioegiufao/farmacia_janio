@@ -1106,6 +1106,20 @@ export const PROJECT_CONFIGS = {
                 public: { enabled: true },
                 authenticated: { enabled: true }
             },
+            LEV_109_110: {
+                src: "/3D/lev_hu/109-110%20(PAV-1).glb",
+                label: "Levantamento — 109-110 (PAV-T)",
+                transform: {"position":[-0.32,1.37,-15.91]},
+                public: { enabled: true },
+                authenticated: { enabled: true }
+            },
+            LEV_111_112: {
+                src: "/3D/lev_hu/111-112%20(PAV-1).glb",
+                label: "Levantamento — 111-112 (PAV-T)",
+                transform: {"position":[3.14,1.16,-15.8]},
+                public: { enabled: true },
+                authenticated: { enabled: true }
+            },
             LEV_129_130: {
                 src: "/3D/lev_hu/129-130%20(PAV-1).glb",
                 label: "Levantamento — 129-130 (PAV-1)",
@@ -1127,10 +1141,38 @@ export const PROJECT_CONFIGS = {
                 public: { enabled: true },
                 authenticated: { enabled: true }
             },
+            LEV_137_138: {
+                src: "/3D/lev_hu/137-138%20(PAV-1).glb",
+                label: "Levantamento — 137-138 (PAV-1)",
+                transform: {"position":[48,4.51,-15.85]},
+                public: { enabled: true },
+                authenticated: { enabled: true }
+            },
+            LEV_139_140: {
+                src: "/3D/lev_hu/139-140%20(PAV-1).glb",
+                label: "Levantamento — 139-140 (PAV-1)",
+                transform: {"position":[48,4.51,-15.85],"rotation":[0,-90,0]},
+                public: { enabled: true },
+                authenticated: { enabled: true }
+            },
             LEV_141_142: {
                 src: "/3D/lev_hu/141-142%20(PAV-1).glb",
                 label: "Levantamento — 141-142 (PAV-1)",
                 transform: {"position":[54.86,4.58,-15.96]},
+                public: { enabled: true },
+                authenticated: { enabled: true }
+            },
+            LEV_143_144: {
+                src: "/3D/lev_hu/143-144%20(PAV-1).glb",
+                label: "Levantamento — 143-144 (PAV-1)",
+                transform: {"position":[58.33,4.58,-15.86]},
+                public: { enabled: true },
+                authenticated: { enabled: true }
+            },
+            LEV_145_146: {
+                src: "/3D/lev_hu/145-146%20(PAV-1).glb",
+                label: "Levantamento — 145-146 (PAV-1)",
+                transform: {"position":[61.68,4.58,-15.98],"rotation":[0,90,0]},
                 public: { enabled: true },
                 authenticated: { enabled: true }
             },

@@ -56,7 +56,8 @@ const VIEWER_PROJECTS = [
     { slug: "esc_modelo", project: "esc_modelo", name: "ESC Modelo" },
     { slug: "sebrae-rr", project: "sebrae_rr", name: "Sebrae RR", help: [ROTATE_HELP] },
     { slug: "sesc_centro_ecologico", project: "sesc_centro_ecologico", name: "SESC Centro Ecológico" },
-    { slug: "psb", project: "psb", name: "Posto São Bento" }
+    { slug: "psb", project: "psb", name: "Posto São Bento" },
+    { slug: "lev_hu", project: "lev_hu", name: "Levantamento do Hospital", description: "Levantamento 3D do hospital (PAV-1) sobre o projeto do Bloco C." }
 ];
 
 function findViewerProject(slug) {

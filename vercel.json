@@ -40,14 +40,14 @@
   "trailingSlash": false,
   "redirects": [
     {
-      "source": "/3D/:slug(TCE|tce|iper|lacen|policlinica|farmacia|fecomercio|esc_canaa|esc_modelo|sebrae-rr|sesc_centro_ecologico|psb).html",
+      "source": "/3D/:slug(TCE|tce|iper|lacen|policlinica|farmacia|fecomercio|esc_canaa|esc_modelo|sebrae-rr|sesc_centro_ecologico|psb|lev_hu).html",
       "destination": "/3D/:slug",
       "permanent": true
     }
   ],
   "rewrites": [
     {
-      "source": "/3D/:slug(TCE|tce|iper|lacen|policlinica|farmacia|fecomercio|esc_canaa|esc_modelo|sebrae-rr|sesc_centro_ecologico|psb)",
+      "source": "/3D/:slug(TCE|tce|iper|lacen|policlinica|farmacia|fecomercio|esc_canaa|esc_modelo|sebrae-rr|sesc_centro_ecologico|psb|lev_hu)",
       "destination": "/api/viewer-page?p=:slug"
     }
   ],

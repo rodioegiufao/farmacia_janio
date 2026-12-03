@@ -1096,6 +1096,60 @@ export const PROJECT_CONFIGS = {
             },
         }
     },
+    lev_hu: {
+        name: "Levantamento do Hospital",
+        models: {
+            IFC_ARQ: {
+                src: "/3D/lev_hu/PRJ-IFC-HUSC-BLOCO-C.xkt",
+                label: "Projeto — Bloco C (IFC)",
+                transform: {"position":[0,0,0]},
+                public: { enabled: true },
+                authenticated: { enabled: true }
+            },
+            LEV_129_130: {
+                src: "/3D/lev_hu/129-130%20(PAV-1).glb",
+                label: "Levantamento — 129-130 (PAV-1)",
+                transform: {"position":[34.17,4.58,-15.85]},
+                public: { enabled: true },
+                authenticated: { enabled: true }
+            },
+            LEV_131_132: {
+                src: "/3D/lev_hu/131-132%20(PAV-1).glb",
+                label: "Levantamento — 131-132 (PAV-1)",
+                transform: {"position":[37.61,4.58,-16.01]},
+                public: { enabled: true },
+                authenticated: { enabled: true }
+            },
+            LEV_135_136: {
+                src: "/3D/lev_hu/135-136%20(PAV-1).glb",
+                label: "Levantamento — 135-136 (PAV-1)",
+                transform: {"position":[0,0,0]},
+                public: { enabled: true },
+                authenticated: { enabled: true }
+            },
+            LEV_141_142: {
+                src: "/3D/lev_hu/141-142%20(PAV-1).glb",
+                label: "Levantamento — 141-142 (PAV-1)",
+                transform: {"position":[54.86,4.58,-15.96]},
+                public: { enabled: true },
+                authenticated: { enabled: true }
+            },
+            LEV_CORREDOR_PAV1: {
+                src: "/3D/lev_hu/corredor-pav1.glb",
+                label: "Levantamento — Corredor (PAV-1)",
+                transform: {"position":[48.08,4.45,-5.97],"rotation":[0,180,0]},
+                public: { enabled: true },
+                authenticated: { enabled: true }
+            },
+            LEV_ESCADA: {
+                src: "/3D/lev_hu/Escada.glb",
+                label: "Levantamento — Escada (03/12/2026)",
+                transform: {"position":[1.46,5.8,-7.62],"rotation":[0,-90,0]},
+                public: { enabled: true },
+                authenticated: { enabled: true }
+            },
+        }
+    },
 };
 
 const VALID_MODES = new Set(["public", "authenticated"]);

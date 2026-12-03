@@ -19,6 +19,7 @@ import { getViewerPermissions, RESTRICTED_EXPLORER_TABS } from "./core/viewer-pe
 // Módulos do visualizador (funções separadas por área em ./app/)
 import { NAV_CUBE_STYLE, setupSceneStyle } from "./app/scene-style.js";
 import { setupSectionTools } from "./app/section-tools.js";
+import { createModelLoader } from "./app/model-format.js";
 import { materialsFeatureAllowed, setupClashLinkFromUrl, setupCollisionPanelControls, setupRestrictedViewerFeaturesAccessGate, transformFeatureAllowed } from "./app/access.js";
 import { annotationClickModeEnabled, ensureAnnotationsFeature } from "./app/annotations.js";
 import { closePropertyPanel } from "./app/electrical-schedules.js";
@@ -217,6 +218,8 @@ const xktDataSource = {
 export const xktLoader = new XKTLoaderPlugin(viewer, {
     dataSource: xktDataSource
 });
+// Carregador único das páginas de projeto: XKT, GLB e glTF
+const modelLoader = createModelLoader(viewer, xktLoader);
 function normalizeBlobUrl(src) {
     if (typeof src !== "string") {
         return src;
@@ -538,30 +541,38 @@ export function loadDefaultModel({ id, src }) {
     expectedModels++;
 
     const promise = new Promise((resolve, reject) => {
-        let model;
-        try {
-            model = xktLoader.load({
-                id, src,
+        const edges = performanceModeEnabled ? false : defaultRenderProfile.edgesEnabled;
+        const saoEnabled = performanceModeEnabled ? false : defaultRenderProfile.saoEnabled;
+        const options = {
+            id, src, edges, saoEnabled,
+            xktOptions: {
+                src,
                 // IDs IFC são locais ao arquivo; prefixar evita colisões entre disciplinas.
                 globalizeObjectIds: true,
-                edges: performanceModeEnabled ? false : defaultRenderProfile.edgesEnabled,
-                saoEnabled: performanceModeEnabled ? false : defaultRenderProfile.saoEnabled,
+                edges,
+                saoEnabled,
                 dtxEnabled: viewerCompatibility.enableDataTextures
+            }
+        };
+        const attach = (model) => {
+            model.uploadDateSrc = src;
+            model.on("loaded", () => {
+                const transform = currentModelTransforms[id];
+                if (transform?.position) model.position = [...transform.position];
+                if (transform?.rotation) model.rotation = [...transform.rotation];
+                adjustCameraOnLoad();
+                registerModelTransform(model);
+                resolve(model);
             });
+            model.on("error", reject);
+        };
+
+        try {
+            // XKT, GLB ou glTF: o carregador escolhe pelo formato do arquivo (app/model-format.js)
+            Promise.resolve(modelLoader.load(options)).then(attach, reject);
         } catch (error) {
             reject(error);
-            return;
         }
-        model.uploadDateSrc = src;
-        model.on("loaded", () => {
-            const transform = currentModelTransforms[id];
-            if (transform?.position) model.position = [...transform.position];
-            if (transform?.rotation) model.rotation = [...transform.rotation];
-            adjustCameraOnLoad();
-            registerModelTransform(model);
-            resolve(model);
-        });
-        model.on("error", reject);
     }).finally(() => modelLoadPromises.delete(id));
     modelLoadPromises.set(id, promise);
     return promise;

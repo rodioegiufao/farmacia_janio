@@ -6,6 +6,7 @@ import {
     NavCubePlugin
 } from "https://cdn.jsdelivr.net/npm/@xeokit/xeokit-sdk@2.6.107/dist/xeokit-sdk.min.es.js";
 import { getProjectConfig } from "./project-config.js";
+import { createModelLoader } from "./app/model-format.js";
 
 export const XEOKIT_VERSION = "2.6.107";
 
@@ -46,12 +47,25 @@ export function createViewerCore({
     }
 
     const loader = new XKTLoaderPlugin(viewer);
+    // XKT, GLB ou glTF: o formato é escolhido pelo arquivo (app/model-format.js)
+    const modelLoader = createModelLoader(viewer, loader);
     const config = getProjectConfig(projectKey, "public");
     const models = new Map();
     let loaded = 0;
 
     config.models.forEach(({ id, src }) => {
-        const model = loader.load({ id, src, globalizeObjectIds: true, edges: !profile.constrained, saoEnabled: false, dtxEnabled: profile.webgl2 });
+        const edges = !profile.constrained;
+        Promise.resolve(modelLoader.load({
+            id, src, edges, saoEnabled: false,
+            xktOptions: { src, globalizeObjectIds: true, edges, saoEnabled: false, dtxEnabled: profile.webgl2 }
+        })).then((model) => watchModel(model, id, src), (error) => {
+            loaded += 1;
+            onModelProgress({ loaded, total: config.models.length, id, status: "error" });
+            console.error(`Erro ao carregar ${src}:`, error);
+        });
+    });
+
+    function watchModel(model, id, src) {
         models.set(id, model);
         model.on("loaded", () => {
             const transform = config.transforms[id];
@@ -67,8 +81,7 @@ export function createViewerCore({
             console.error(`Erro ao carregar ${src}:`, error);
             if (loaded === config.models.length) viewer.cameraFlight.flyTo(viewer.scene);
         });
-        model.on("error", (error) => console.error(`Erro ao carregar ${src}:`, error));
-    });
+    }
 
     const resize = () => {
         viewer.scene.canvas.width = window.innerWidth;

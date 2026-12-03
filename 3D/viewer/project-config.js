@@ -1193,14 +1193,14 @@ export const PROJECT_CONFIGS = {
             LEV_EXT_C_D: {
                 src: "/3D/lev_hu/Fora-C.glb",
                 label: "Levantamento — Externo C e D",
-                transform: {"position":[-10.5,1,-24.2]},
+                transform: {"position":[-10.5,1,-24.2],"rotation":[0,-90,0]},
                 public: { enabled: true },
                 authenticated: { enabled: true }
             },
             LEV_EXT_C_B: {
                 src: "/3D/lev_hu/Fora-CB.glb",
                 label: "Levantamento — Externo C e B",
-                transform: {"position":[81.1,1.22,8]},
+                transform: {"position":[81.1,1.22,8],"rotation":[0,90,0]},
                 public: { enabled: true },
                 authenticated: { enabled: true }
             },

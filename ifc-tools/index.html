@@ -85,16 +85,17 @@
       <section class="card converter-card" aria-labelledby="converterTitle">
         <h2 id="converterTitle">Conversor IFC → XKT</h2>
         <p class="muted">
-          Selecione um arquivo <code>.ifc</code>. A conversão é feita <strong>no seu navegador</strong>, com os mesmos módulos do <code>convert2xkt</code> oficial da xeokit — o arquivo não é enviado para nenhum servidor.
+          Selecione um ou vários arquivos <code>.ifc</code>. Eles são convertidos um de cada vez e cada <code>.xkt</code> é baixado ao terminar. A conversão é feita <strong>no seu navegador</strong>, com os mesmos módulos do <code>convert2xkt</code> oficial da xeokit — o arquivo não é enviado para nenhum servidor.
         </p>
 
         <label id="xktDropzone" class="dropzone" for="ifcFileInput">
-          <strong>Arraste e solte o arquivo IFC aqui</strong>
-          <span>ou clique para selecionar</span>
-          <input id="ifcFileInput" type="file" accept=".ifc">
+          <strong>Arraste e solte os arquivos IFC aqui</strong>
+          <span>ou clique para selecionar (um ou vários)</span>
+          <input id="ifcFileInput" type="file" accept=".ifc" multiple>
         </label>
 
         <div id="selectedFileName" class="muted file-name">Nenhum arquivo selecionado.</div>
+        <ul id="xktQueue" class="xkt-queue" hidden></ul>
 
         <div class="progress" aria-hidden="true">
           <span id="progressFill"></span>
@@ -102,6 +103,7 @@
 
         <div class="actions">
           <button id="convertButton" type="button" disabled>Converter para XKT</button>
+          <button id="clearQueueButton" class="secondary" type="button" hidden>Limpar lista</button>
           <a class="button secondary" href="/3D/ifc_upload">Voltar para projetos 3D</a>
         </div>
 

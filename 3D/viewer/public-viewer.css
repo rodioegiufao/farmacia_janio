@@ -41,6 +41,9 @@
 .public-login-form > button:disabled { opacity: .65; cursor: wait; }
 .public-login-error { margin: -3px 0 0; color: #fca5a5; font-size: .76rem; }
 .public-login-open { overflow: hidden; }
+/* Com o login aberto, a camada pública precisa ficar acima de qualquer painel do viewer
+   (ex.: "Bem-vindo ao Visualizador BIM" em /3D/ifc_upload usa z-index 10003). */
+body.public-login-open .public-viewer-ui { z-index: 400000; }
 .public-viewer-trigger { pointer-events: auto; display: flex; align-items: center; gap: 9px; padding: 10px 13px; border-radius: 10px; color: #f8fafc; cursor: pointer; transition: 180ms ease; }
 .public-viewer-trigger:hover { background: #1e293b; transform: translateY(-1px); }
 .public-viewer-trigger svg, .public-viewer-close svg, .public-viewer-eye svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }

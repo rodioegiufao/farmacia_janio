@@ -275,6 +275,7 @@ async function inicializar() {
   userMenuTrigger.addEventListener("click", alternarMenuUsuario);
   document.addEventListener("click", fecharMenuUsuarioAoClicarFora);
   document.addEventListener("keydown", fecharMenuUsuarioComTeclado);
+  configurarMenusAcoesAtividade();
   await verificarSessao();
   if (!usuarioAtual) return;
   
@@ -572,6 +573,29 @@ async function reorganizarPlannerTodos(botao) {
   } finally {
     if (botao) { botao.disabled = false; botao.innerHTML = textoOriginal; }
   }
+}
+
+// Menu ⋮ das atividades registradas: fecha com Esc, com clique fora, depois de
+// escolher uma ação e quando outro menu ⋮ é aberto.
+function configurarMenusAcoesAtividade() {
+  const abertos = () => [...document.querySelectorAll("details.activity-actions[open]")];
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    const menus = abertos(); if (!menus.length) return;
+    const comFoco = menus.find((menu) => menu.contains(document.activeElement));
+    menus.forEach((menu) => menu.removeAttribute("open"));
+    comFoco?.querySelector("summary")?.focus();
+  });
+  document.addEventListener("click", (event) => {
+    abertos().forEach((menu) => {
+      if (!menu.contains(event.target) || event.target.closest("details.activity-actions > div button")) menu.removeAttribute("open");
+    });
+  });
+  document.addEventListener("toggle", (event) => {
+    const menu = event.target;
+    if (!menu.matches?.("details.activity-actions") || !menu.open) return;
+    abertos().forEach((outro) => { if (outro !== menu) outro.removeAttribute("open"); });
+  }, true);
 }
 
 function abrirPerfil() {
@@ -3040,7 +3064,7 @@ async function atualizarChecklistPlanner(checklistId) {
 }
 async function confirmarConclusaoPlanner(atividade, sync) {
   if (normalizarTexto(atividade.status) !== "finalizado" || !sync.itens?.length) return;
-  const selecionado = await criarModalPlannerAutomatico("A atividade foi finalizada", `<p>Deseja também concluir no Planner?</p><div class="planner-completion-list">${sync.itens.map((item, i) => `<label class="planner-completion-item"><input type="checkbox" data-concluir-item value="${escapeHtml(item.id)}" ${i < 2 ? "checked" : ""}><span><strong>${escapeHtml((sync.checklists || []).length > 1 && item.projeto ? `${item.projeto} · ${item.fase}` : item.fase)}</strong><small>${escapeHtml(item.item)}</small></span></label>`).join("")}</div>`, [{ texto: "Concluir selecionados", valor: "concluir" }, { texto: "Não alterar Planner", valor: "" }]);
+  const selecionado = await criarModalPlannerAutomatico("A atividade foi finalizada", `<p>Deseja também concluir no Planner?</p><div class="planner-completion-list">${sync.itens.map((item) => `<label class="planner-completion-item"><input type="checkbox" data-concluir-item value="${escapeHtml(item.id)}" checked><span><strong>${escapeHtml((sync.checklists || []).length > 1 && item.projeto ? `${item.projeto} · ${item.fase}` : item.fase)}</strong><small>${escapeHtml(item.item)}</small></span></label>`).join("")}</div>`, [{ texto: "Concluir selecionados", valor: "concluir" }, { texto: "Não alterar Planner", valor: "" }]);
   if (selecionado.acao !== "concluir" || !selecionado.itemIds.length) return;
   // Uma atividade "Todos" pode ter itens em Planners diferentes: um pedido por Planner.
   const porChecklist = new Map();

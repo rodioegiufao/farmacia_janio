@@ -1,5 +1,6 @@
 const { parseRequestBody, requireInternalUser, sendJson, supabaseRequest, supabaseRequestTodos } = require("./_auth");
 const { enriquecerRegistrosComObras, resolverOuCriarObra } = require("./_obras");
+const { cadastrarProjetosDetectados } = require("./_obra-projetos");
 const { limparItensOrfaos, normalizarItemPlanner, removerVinculosAtividade, reorganizarPlannerTodos, sincronizarAtividadeComPlanner } = require("./_planner-sync");
 const { projetoExigeFaseItem, separarItens } = require("../atividades/fase-item");
 const { normalizarChavePlanner } = require("../atividades/planner-modelos");
@@ -455,8 +456,12 @@ module.exports = async function atividadesHandler(req, res) {
   }
 };
 async function sincronizarComResposta(record, user, checklistId) {
-  try { return await sincronizarAtividadeComPlanner(record, { user, checklistId }); }
-  catch (error) { console.error("Erro técnico na sincronização do Planner:", error); return { status: "erro", mensagem: "Não foi possível atualizar o Planner." }; }
+  let resultado;
+  try { resultado = await sincronizarAtividadeComPlanner(record, { user, checklistId }); }
+  catch (error) { console.error("Erro técnico na sincronização do Planner:", error); resultado = { status: "erro", mensagem: "Não foi possível atualizar o Planner." }; }
+  // A disciplina lançada entra sozinha na ficha da obra (Gestão sem "projetos não cadastrados").
+  if (record?.obra_id) await cadastrarProjetosDetectados({ obraIds: [record.obra_id] }).catch((error) => console.error("Falha ao cadastrar projetos da obra:", error));
+  return resultado;
 }
 module.exports._test = {
   activityUpdateOptions,

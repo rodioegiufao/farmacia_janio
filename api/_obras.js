@@ -1,6 +1,22 @@
 const { supabaseRequest, supabaseRequestTodos } = require("./_auth");
 
 const OBRAS_TABLE = "obras";
+// Situação da obra para a Gestão. "em_andamento" é o padrão do banco.
+const SITUACOES_OBRA = Object.freeze({ em_andamento: "Em andamento", aguardando_cliente: "Aguardando cliente", pausada: "Pausada", entregue: "Entregue", encerrada: "Encerrada" });
+const CAMPOS_BASE = "id,codigo,nome,nome_normalizado,ativo,origem_criacao,criado_por,criado_em";
+const CAMPOS_SITUACAO = ",situacao,situacao_atualizada_em";
+// Enquanto a migração supabase/obras-situacao.sql não for rodada, a coluna não
+// existe: as consultas repetem sem ela e todas as obras contam como em andamento.
+let colunaSituacaoDisponivel = true;
+function erroColunaSituacaoAusente(error) { return /situacao/i.test(String(error?.message || "")) && /column|coluna|schema/i.test(String(error?.message || "")); }
+async function consultarObras(request, montarQuery) {
+  if (colunaSituacaoDisponivel) {
+    try { return await request(OBRAS_TABLE, montarQuery(CAMPOS_BASE + CAMPOS_SITUACAO)); }
+    catch (error) { if (!erroColunaSituacaoAusente(error)) throw error; colunaSituacaoDisponivel = false; console.warn("Coluna obras.situacao ausente: rode supabase/obras-situacao.sql."); }
+  }
+  return request(OBRAS_TABLE, montarQuery(CAMPOS_BASE));
+}
+function situacaoDisponivel() { return colunaSituacaoDisponivel; }
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function erroObra(message, statusCode) {
@@ -21,13 +37,14 @@ function normalizarNomeObra(valor) {
 
 function mapearObra(row) {
   if (!row) return null;
-  return { id: row.id, codigo: row.codigo, nome: row.nome, nomeNormalizado: row.nome_normalizado, ativo: Boolean(row.ativo), origemCriacao: row.origem_criacao || "sistema", criadoPor: row.criado_por || null, criadoEm: row.criado_em || null };
+  return { id: row.id, codigo: row.codigo, nome: row.nome, nomeNormalizado: row.nome_normalizado, ativo: Boolean(row.ativo), origemCriacao: row.origem_criacao || "sistema", criadoPor: row.criado_por || null, criadoEm: row.criado_em || null,
+    situacao: SITUACOES_OBRA[row.situacao] ? row.situacao : "em_andamento", situacaoAtualizadaEm: row.situacao_atualizada_em || null };
 }
 
 async function localizarObraPorId(id, { incluirInativa = true } = {}) {
   if (!UUID_RE.test(String(id || ""))) throw erroObra("O ID da obra informado é inválido.", 400);
   const filtroAtivo = incluirInativa ? "" : "&ativo=eq.true";
-  const rows = await supabaseRequest(OBRAS_TABLE, `?id=eq.${encodeURIComponent(id)}${filtroAtivo}&select=id,codigo,nome,nome_normalizado,ativo,origem_criacao,criado_por,criado_em`);
+  const rows = await consultarObras(supabaseRequest, (campos) => `?id=eq.${encodeURIComponent(id)}${filtroAtivo}&select=${campos}`);
   return mapearObra(rows?.[0]);
 }
 
@@ -35,7 +52,7 @@ async function localizarObraPorNome(nome, { incluirInativa = true } = {}) {
   const chave = normalizarNomeObra(nome);
   if (!chave) return null;
   const filtroAtivo = incluirInativa ? "" : "&ativo=eq.true";
-  const rows = await supabaseRequest(OBRAS_TABLE, `?nome_normalizado=eq.${encodeURIComponent(chave)}${filtroAtivo}&select=id,codigo,nome,nome_normalizado,ativo,origem_criacao,criado_por,criado_em`);
+  const rows = await consultarObras(supabaseRequest, (campos) => `?nome_normalizado=eq.${encodeURIComponent(chave)}${filtroAtivo}&select=${campos}`);
   return mapearObra(rows?.[0]);
 }
 
@@ -72,7 +89,7 @@ async function resolverOuCriarObra({ obraId, nomeObra, usuarioId, origemCriacao 
 
 async function listarObras({ somenteAtivas = true } = {}) {
   const filtro = somenteAtivas ? "?ativo=eq.true&" : "?";
-  const rows = await supabaseRequestTodos(OBRAS_TABLE, `${filtro}select=id,codigo,nome,nome_normalizado,ativo,origem_criacao,criado_por,criado_em&order=nome.asc,id.asc`);
+  const rows = await consultarObras(supabaseRequestTodos, (campos) => `${filtro}select=${campos}&order=nome.asc,id.asc`);
   return (rows || []).map(mapearObra);
 }
 
@@ -93,8 +110,8 @@ async function enriquecerRegistrosComObras(records, request = supabaseRequestTod
   const ids = lista.map((record) => record?.obra_id).filter(Boolean);
   const nomes = lista.filter((record) => !record?.obra_id).map((record) => normalizarNomeObra(record?.obra)).filter(Boolean);
   const consultas = [];
-  if (ids.length) consultas.push(request(OBRAS_TABLE, `?${filtroIn("id", ids)}&select=id,codigo,nome,nome_normalizado,ativo,origem_criacao,criado_por,criado_em`));
-  if (nomes.length) consultas.push(request(OBRAS_TABLE, `?${filtroIn("nome_normalizado", nomes)}&select=id,codigo,nome,nome_normalizado,ativo,origem_criacao,criado_por,criado_em`));
+  if (ids.length) consultas.push(request(OBRAS_TABLE, `?${filtroIn("id", ids)}&select=${CAMPOS_BASE}`));
+  if (nomes.length) consultas.push(request(OBRAS_TABLE, `?${filtroIn("nome_normalizado", nomes)}&select=${CAMPOS_BASE}`));
   const obras = (await Promise.all(consultas)).flat().map(mapearObra);
   const porId = new Map(obras.map((obra) => [String(obra.id), obra]));
   const porNome = new Map(obras.map((obra) => [obra.nomeNormalizado, obra]));
@@ -104,4 +121,16 @@ async function enriquecerRegistrosComObras(records, request = supabaseRequestTod
   });
 }
 
-module.exports = { OBRAS_TABLE, enriquecerRegistroComObra, enriquecerRegistrosComObras, listarObras, localizarObraPorId, localizarObraPorNome, mapearObra, normalizarNomeObra, resolverOuCriarObra };
+// Grava a situação de uma ou mais obras e marca que ela foi confirmada.
+async function atualizarSituacaoObras(itens) {
+  if (!situacaoDisponivel()) throw erroObra("Rode a migração supabase/obras-situacao.sql no Supabase antes de definir a situação das obras.", 409);
+  const agora = new Date().toISOString();
+  for (const { obraId, situacao } of itens) {
+    if (!UUID_RE.test(String(obraId || ""))) throw erroObra("O ID da obra informado é inválido.", 400);
+    if (!SITUACOES_OBRA[situacao]) throw erroObra("Situação da obra inválida.", 422);
+    await supabaseRequest(OBRAS_TABLE, `?id=eq.${encodeURIComponent(obraId)}`, { method: "PATCH", body: JSON.stringify({ situacao, situacao_atualizada_em: agora, atualizado_em: agora }) });
+  }
+  return itens.length;
+}
+
+module.exports = { OBRAS_TABLE, SITUACOES_OBRA, atualizarSituacaoObras, situacaoDisponivel, enriquecerRegistroComObra, enriquecerRegistrosComObras, listarObras, localizarObraPorId, localizarObraPorNome, mapearObra, normalizarNomeObra, resolverOuCriarObra };

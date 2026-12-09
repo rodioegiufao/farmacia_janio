@@ -2840,9 +2840,11 @@ function inicializarPlanner() {
   habilitarMovimentoPlannerItem();
   plannerEls.form.addEventListener("submit", salvarChecklistPlanner);
   plannerEls.detalheForm?.addEventListener("submit", salvarDetalhesPlanner);
+  configurarUniaoEstagios();
   document.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;
-    if (!plannerEls.ganttActivitiesModal?.hidden) fecharAtividadesVinculadasGantt();
+    if (!document.getElementById("plannerUnirModal")?.hidden) fecharUniaoEstagios();
+    else if (!plannerEls.ganttActivitiesModal?.hidden) fecharAtividadesVinculadasGantt();
     else if (!plannerEls.itemModal?.hidden) fecharDetalhesItemPlanner();
     else if (!plannerEls.detalheModal?.hidden) fecharDetalhesPlanner();
     else if (!plannerEls.modal?.hidden) fecharPlannerModal();
@@ -3326,6 +3328,145 @@ function abrirDetalhesPlanner(id) {
   selecionarResponsaveisPlanner(plannerEls.detalheResponsavel, checklist.responsaveis || checklist.responsavel); plannerEls.detalheStatus.value = checklist.status || "Não iniciado"; plannerEls.detalhePrioridade.value = ["P0","P1","P2","P3"].includes(checklist.prioridade) ? checklist.prioridade : "P1"; plannerEls.detalheDataInicio.value = checklist.dataInicio || ""; plannerEls.detalheDataConclusao.value = checklist.dataConclusao || ""; plannerEls.detalheBucket.value = checklist.bucket || obterBucketDoProjeto(checklist.projeto, checklist.codigoProjeto); plannerEls.detalheAnotacoes.value = checklist.anotacoes || ""; const resumoPrazos = calcularResumoPrazosPlanner(checklist); const partesResumo = [resumoPrazos.agendados && `${resumoPrazos.agendados} agendados`, resumoPrazos.hoje && `${resumoPrazos.hoje} hoje`, resumoPrazos.atrasados && `${resumoPrazos.atrasados} atrasados`].filter(Boolean); plannerEls.detalheChecklistTitulo.textContent = `Lista de verificação (${p.concluidos}/${p.total} · ${p.percentual}%)${partesResumo.length ? ` — ${partesResumo.join(" · ")}` : ""}`;
   plannerEls.detalheChecklist.innerHTML = agruparItensPlannerPorEtapa(checklist.itens).map((grupo) => { const gp = calcularProgressoPlanner({ itens: grupo.itens }); const state = gp.concluidos === gp.total && gp.total ? "true" : gp.concluidos ? "mixed" : "false"; return `<section class="planner-detail-group" data-detail-group><div class="planner-detail-group-head"><button type="button" class="planner-stage-check ${state === "true" ? "done" : ""}" data-stage-toggle data-item-ids="${grupo.itens.map(i=>escapeHtml(i.id)).join(",")}" data-concluido="${state !== "true"}" aria-checked="${state}" role="checkbox"><i class="fas fa-check"></i></button><strong>${escapeHtml(grupo.etapa)}</strong><span>${gp.concluidos}/${gp.total} · ${gp.percentual}%</span><button type="button" class="planner-expand" data-detail-expand aria-expanded="true" aria-label="Recolher etapa">⌄</button></div><div class="planner-stage-progress"><span style="width:${gp.percentual}%"></span></div><div class="planner-detail-items">${grupo.itens.map(item => `<div class="planner-task-row ${item.concluido ? "done" : ""}"><button type="button" class="planner-item-check" data-item-toggle data-item-id="${escapeHtml(item.id)}" data-concluido="${!item.concluido}" role="checkbox" aria-checked="${item.concluido}"><span class="planner-check-circle"><i class="fas fa-check"></i></span></button><button type="button" class="planner-item-content" data-detail-item data-item-id="${escapeHtml(item.id)}"><span class="planner-item-name">${escapeHtml(item.estagio || item.atividade || item.texto)}</span>${renderizarMetadadosItemPlanner(item, checklist)}<span aria-hidden="true">›</span></button></div>`).join("")}</div></section>`; }).join("");
   const admin = usuarioAtualEhAdmin(); [plannerEls.detalheTitulo, plannerEls.detalheResponsavel, plannerEls.detalheStatus, plannerEls.detalhePrioridade, plannerEls.detalheDataInicio, plannerEls.detalheDataConclusao, plannerEls.detalheBucket, plannerEls.detalheAnotacoes].forEach((el) => { if (el) el.disabled = !admin; }); plannerEls.detalheModal.hidden = false; plannerEls.detalheTitulo.focus();
+  const btnUnir = document.getElementById("btnAbrirUnirEstagios");
+  if (btnUnir) btnUnir.hidden = !admin || Boolean(checklist.somenteLeitura) || estagiosUniveis(checklist).length < 2;
+}
+
+// ---- União de estágios (admin) ----------------------------------------------
+// Une estágios que são o mesmo serviço digitado de formas diferentes
+// ("Hosp Ortopédico" e "Hospital ortopédico", "Tudo" e "Todas").
+let uniaoEstagiosPrevia = 0;
+const nomeEstagioPlanner = (item) => String(item?.atividade || item?.estagio || "").trim();
+const chaveTextoEstagio = (valor) => String(valor ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+function distanciaEdicao(a, b) {
+  if (a === b) return 0;
+  let anterior = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i += 1) {
+    const atual = [i];
+    for (let j = 1; j <= b.length; j += 1) atual[j] = Math.min(anterior[j] + 1, atual[j - 1] + 1, anterior[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    anterior = atual;
+  }
+  return anterior[b.length];
+}
+// Nomes parecidos: mesma escrita sem acento/maiúsculas, até 1 ou 2 letras de
+// diferença, ou abreviação palavra a palavra ("Hosp" e "Hospital").
+function estagiosParecidos(a, b) {
+  const x = chaveTextoEstagio(a), y = chaveTextoEstagio(b);
+  if (!x || !y) return false;
+  if (x === y) return true;
+  const limite = Math.min(x.length, y.length) >= 8 ? 2 : 1;
+  if (distanciaEdicao(x, y) <= limite) return true;
+  const px = x.split(" "), py = y.split(" ");
+  return px.length === py.length && px.length > 1 && px.every((p, i) => p === py[i] || (Math.min(p.length, py[i].length) >= 3 && (p.startsWith(py[i]) || py[i].startsWith(p))));
+}
+function quantidadeAtividadesEstagio(item) { return (item.atividadesVinculadas || item.atividades || []).length; }
+function sugerirEstagiosParecidos(itens) {
+  const pares = [];
+  itens.forEach((a, i) => itens.slice(i + 1).forEach((b) => {
+    if (String(a.etapa).trim().toLowerCase() !== String(b.etapa).trim().toLowerCase() || !estagiosParecidos(nomeEstagioPlanner(a), nomeEstagioPlanner(b))) return;
+    const [fica, some] = quantidadeAtividadesEstagio(a) >= quantidadeAtividadesEstagio(b) ? [a, b] : [b, a];
+    pares.push({ fica, some });
+  }));
+  return pares;
+}
+function rotuloOpcaoEstagio(item) {
+  const n = quantidadeAtividadesEstagio(item), horas = Number(item.minutosRegistrados) || 0;
+  return `${item.etapa} › ${nomeEstagioPlanner(item)} (${n} ${n === 1 ? "atividade" : "atividades"}${horas ? ` · ${formatarMinutosPlanner(horas)}` : ""}${item.concluido ? " · concluído" : ""})`;
+}
+function estagiosUniveis(checklist) { return (checklist?.itens || []).filter((item) => !item.somenteLeitura && !String(item.id).includes(":nao-vinculadas:")); }
+function checklistUniaoEstagios() { return plannerChecklists.find((c) => String(c.id) === String(plannerDetalheAtualId)); }
+function abrirUniaoEstagios() {
+  const checklist = checklistUniaoEstagios(); if (!checklist || !usuarioAtualEhAdmin()) return;
+  const modal = document.getElementById("plannerUnirModal");
+  const itens = estagiosUniveis(checklist).sort((a, b) => String(a.etapa).localeCompare(String(b.etapa), "pt-BR") || nomeEstagioPlanner(a).localeCompare(nomeEstagioPlanner(b), "pt-BR"));
+  const opcoes = itens.map((item) => `<option value="${escapeHtml(item.id)}">${escapeHtml(rotuloOpcaoEstagio(item))}</option>`).join("");
+  const origem = document.getElementById("plannerUnirOrigem"), destino = document.getElementById("plannerUnirDestino");
+  origem.innerHTML = `<option value="">Selecione…</option>${opcoes}`; destino.innerHTML = `<option value="">Selecione…</option>${opcoes}`;
+  document.getElementById("plannerUnirNome").value = "";
+  const sugestoes = sugerirEstagiosParecidos(itens);
+  document.getElementById("plannerUnirSugestoes").innerHTML = sugestoes.length
+    ? `<strong>Nomes parecidos nesta tarefa</strong>${sugestoes.map(({ fica, some }) => `<button type="button" data-unir-origem="${escapeHtml(some.id)}" data-unir-destino="${escapeHtml(fica.id)}"><span>${escapeHtml(nomeEstagioPlanner(some))} → ${escapeHtml(nomeEstagioPlanner(fica))}</span><small>${escapeHtml(fica.etapa)}</small></button>`).join("")}`
+    : "";
+  limparEstadoUniaoEstagios();
+  modal.hidden = false;
+  (modal.querySelector("[data-unir-origem]") || origem).focus();
+}
+function limparEstadoUniaoEstagios(mensagem = "") {
+  const previa = document.getElementById("plannerUnirPrevia");
+  previa.textContent = mensagem; previa.classList.remove("is-error");
+  document.getElementById("plannerUnirConfirmar").checked = false;
+  document.getElementById("btnConfirmarUnirEstagios").disabled = true;
+}
+function fecharUniaoEstagios() {
+  const modal = document.getElementById("plannerUnirModal"); if (!modal || modal.hidden) return;
+  modal.hidden = true; uniaoEstagiosPrevia += 1;
+  document.getElementById("btnAbrirUnirEstagios")?.focus();
+}
+function dadosUniaoEstagios() {
+  return { checklistId: plannerDetalheAtualId, origemId: document.getElementById("plannerUnirOrigem").value, destinoId: document.getElementById("plannerUnirDestino").value, nomeFinal: document.getElementById("plannerUnirNome").value.trim() };
+}
+async function carregarPreviaUniaoEstagios() {
+  const dados = dadosUniaoEstagios(), previa = document.getElementById("plannerUnirPrevia");
+  document.querySelectorAll("#plannerUnirSugestoes [data-unir-origem]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.unirOrigem === dados.origemId && b.dataset.unirDestino === dados.destinoId)));
+  if (!dados.origemId || !dados.destinoId) return limparEstadoUniaoEstagios("Escolha o estágio que some e o estágio que fica.");
+  if (dados.origemId === dados.destinoId) return limparEstadoUniaoEstagios("Escolha dois estágios diferentes.");
+  const pedido = ++uniaoEstagiosPrevia;
+  limparEstadoUniaoEstagios("Calculando…");
+  try {
+    const r = await fetch(API_PLANNER_URL, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "previaUnirEstagios", ...dados }) }).then(validarResposta);
+    if (pedido !== uniaoEstagiosPrevia) return;
+    if (r.bloqueio) { previa.textContent = r.bloqueio; previa.classList.add("is-error"); return; }
+    const ativ = (n) => `${n} ${n === 1 ? "atividade" : "atividades"}`;
+    const partes = [`"${r.origem.nome}" (${ativ(r.origem.atividades)}) passa para "${r.nomeFinal}" (${ativ(r.destino.atividades)}).`];
+    if (r.origem.etapa !== r.destino.etapa) partes.push(`O estágio muda da fase ${r.origem.etapa} para ${r.destino.etapa}.`);
+    if (r.atividadesCorrigidas) partes.push(`${ativ(r.atividadesCorrigidas)} ${r.atividadesCorrigidas === 1 ? "terá" : "terão"} o nome corrigido para "${r.nomeFinal}".`);
+    if (r.origem.concluido !== r.destino.concluido) partes.push("Um dos dois está concluído: o estágio final fica concluído.");
+    previa.textContent = partes.join(" ");
+    document.getElementById("btnConfirmarUnirEstagios").disabled = !document.getElementById("plannerUnirConfirmar").checked;
+  } catch (erro) {
+    if (pedido !== uniaoEstagiosPrevia) return;
+    previa.textContent = erro.message; previa.classList.add("is-error");
+  }
+}
+async function executarUniaoEstagios() {
+  const botao = document.getElementById("btnConfirmarUnirEstagios"), dados = dadosUniaoEstagios();
+  if (botao.disabled || !document.getElementById("plannerUnirConfirmar").checked) return;
+  botao.disabled = true; const textoBotao = botao.textContent; botao.textContent = "Unindo…";
+  try {
+    const r = await fetch(API_PLANNER_URL, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "unirEstagios", ...dados }) }).then(validarResposta);
+    fecharUniaoEstagios();
+    await atualizarChecklistPlanner(dados.checklistId);
+    abrirDetalhesPlanner(dados.checklistId);
+    plannerEls.status.textContent = `Estágios unidos em "${r.nomeFinal}"${r.atividadesCorrigidas ? `; ${r.atividadesCorrigidas} ${r.atividadesCorrigidas === 1 ? "lançamento corrigido" : "lançamentos corrigidos"}` : ""}.`;
+  } catch (erro) {
+    const previa = document.getElementById("plannerUnirPrevia"); previa.textContent = `Não foi possível unir: ${erro.message}`; previa.classList.add("is-error");
+    botao.disabled = false;
+  } finally { botao.textContent = textoBotao; }
+}
+function configurarUniaoEstagios() {
+  const modal = document.getElementById("plannerUnirModal"); if (!modal) return;
+  document.getElementById("btnAbrirUnirEstagios")?.addEventListener("click", abrirUniaoEstagios);
+  document.getElementById("btnFecharUnirEstagios").addEventListener("click", fecharUniaoEstagios);
+  document.getElementById("btnCancelarUnirEstagios").addEventListener("click", fecharUniaoEstagios);
+  modal.addEventListener("click", (event) => { if (event.target === modal) fecharUniaoEstagios(); });
+  document.getElementById("plannerUnirSugestoes").addEventListener("click", (event) => {
+    const botao = event.target.closest("[data-unir-origem]"); if (!botao) return;
+    document.getElementById("plannerUnirOrigem").value = botao.dataset.unirOrigem;
+    document.getElementById("plannerUnirDestino").value = botao.dataset.unirDestino;
+    document.getElementById("plannerUnirNome").value = nomeEstagioPlanner(checklistUniaoEstagios()?.itens.find((i) => String(i.id) === botao.dataset.unirDestino));
+    carregarPreviaUniaoEstagios();
+  });
+  document.getElementById("plannerUnirDestino").addEventListener("change", (event) => {
+    document.getElementById("plannerUnirNome").value = nomeEstagioPlanner(checklistUniaoEstagios()?.itens.find((i) => String(i.id) === event.target.value));
+    carregarPreviaUniaoEstagios();
+  });
+  document.getElementById("plannerUnirOrigem").addEventListener("change", carregarPreviaUniaoEstagios);
+  let espera; document.getElementById("plannerUnirNome").addEventListener("input", () => { clearTimeout(espera); espera = setTimeout(carregarPreviaUniaoEstagios, 400); });
+  document.getElementById("plannerUnirConfirmar").addEventListener("change", (event) => {
+    const previa = document.getElementById("plannerUnirPrevia");
+    document.getElementById("btnConfirmarUnirEstagios").disabled = !event.target.checked || previa.classList.contains("is-error") || !dadosUniaoEstagios().origemId || !dadosUniaoEstagios().destinoId || dadosUniaoEstagios().origemId === dadosUniaoEstagios().destinoId;
+  });
+  document.getElementById("btnConfirmarUnirEstagios").addEventListener("click", executarUniaoEstagios);
 }
 function manipularDetalhePlanner(event) {
   const expand = event.target.closest("[data-detail-expand]"); if (expand) { const group = expand.closest("[data-detail-group]"); const items = group.querySelector(".planner-detail-items"); const expanded = expand.getAttribute("aria-expanded") === "true"; expand.setAttribute("aria-expanded", String(!expanded)); items.hidden = expanded; return; }

@@ -45,16 +45,53 @@ function compararProjetosDetectadosCadastrados(detectados = [], cadastrados = []
   detectados.forEach((p) => { const chave = chaveProjeto(p.projeto_chave || p.codigo_projeto || p.projeto || p); if (chave && !apelidos(p).some((a) => apelidosCadastrados.has(a))) mapa.set(chave, typeof p === "string" ? p : p.projeto); });
   return { detectados: new Set(detectados.map((p) => chaveProjeto(p.codigo_projeto || p.projeto || p)).filter(Boolean)).size, cadastrados: cadastradas.size, pendentes: [...mapa].map(([chave, projeto]) => ({ chave, projeto })) };
 }
+// Alertas da semana. Só obra de cliente gera aviso; obra interna (reunião, TI,
+// treinamento…) nunca. Ficha, projetos e benchmark não geram aviso por obra:
+// aparecem como pendências de cadastro na tela.
+const SITUACOES_ENCERRADAS = new Set(["entregue", "encerrada"]);
 function construirAlertasGestao(obra) {
+  if (obra.tipo === "interno" || obra.ativo === false) return [];
   const alertas = [], link = (secao) => `/admin/?obra=${encodeURIComponent(obra.id)}&secao=${secao}`;
-  if (obra.ativo && obra.diasSemMovimentacao !== null && obra.diasSemMovimentacao >= DIAS_SEM_MOVIMENTACAO_ATENCAO) alertas.push({ tipo: "SEM_MOVIMENTACAO", prioridade: 1, obraId: obra.id, obra: obra.nome, mensagem: `Sem movimentação há ${obra.diasSemMovimentacao} dias.`, acao: "Análise temporal", href: link("analise-temporal") });
-  if (obra.coberturaPlanner !== null && obra.coberturaPlanner < COBERTURA_PLANNER_ATENCAO) alertas.push({ tipo: "BAIXA_COBERTURA_PLANNER", prioridade: 2, obraId: obra.id, obra: obra.nome, mensagem: `Cobertura do Planner em ${Math.round(obra.coberturaPlanner)}%.`, acao: "Revisar Planner", href: link("analise-temporal") });
-  if (obra.projetosPendentes.length) alertas.push({ tipo: "PROJETOS_NAO_SINCRONIZADOS", prioridade: 3, obraId: obra.id, obra: obra.nome, mensagem: `${obra.projetosPendentes.length} projeto(s) detectado(s) ainda não cadastrado(s).`, acao: "Revisar projetos", href: link("projetos") });
-  if (!obra.projetosCadastrados) alertas.push({ tipo: "SEM_PROJETO_CADASTRADO", prioridade: 3, obraId: obra.id, obra: obra.nome, mensagem: "Nenhum projeto cadastrado na Ficha.", acao: "Cadastrar projetos", href: link("projetos") });
-  if (obra.pendenciasFicha.length) alertas.push({ tipo: "FICHA_INCOMPLETA", prioridade: 4, obraId: obra.id, obra: obra.nome, mensagem: `Ficha Técnica com ${obra.completude}% de completude.`, detalhe: obra.pendenciasFicha.map((p) => p.label).join(", "), acao: "Completar ficha", href: link("identificacao") });
-  if (obra.benchmarkPendente) alertas.push({ tipo: "BENCHMARK_PENDENTE", prioridade: 5, obraId: obra.id, obra: obra.nome, mensagem: "Benchmark ainda não avaliado.", acao: "Avaliar Benchmark", href: link("benchmark") });
+  const situacao = obra.situacao || "em_andamento";
+  const base = { obraId: obra.id, obra: obra.nome };
+  if (situacao === "em_andamento" && obra.diasSemMovimentacao !== null && obra.diasSemMovimentacao >= DIAS_SEM_MOVIMENTACAO_ATENCAO) {
+    alertas.push({ ...base, tipo: "SEM_MOVIMENTACAO", prioridade: 1, mensagem: `Em andamento e sem lançamentos há ${obra.diasSemMovimentacao} dias.`, acao: "Mudar situação" });
+  }
+  if (situacao === "em_andamento" && obra.ultimaMovimentacao === null && (obra.diasDesdeCriacao ?? DIAS_SEM_MOVIMENTACAO_ATENCAO) >= DIAS_SEM_MOVIMENTACAO_ATENCAO) {
+    alertas.push({ ...base, tipo: "SEM_ATIVIDADES", prioridade: 1, mensagem: "Em andamento e sem nenhuma atividade registrada.", acao: "Mudar situação" });
+  }
+  if (obra.lancamentosSemClassificacao?.length) {
+    const n = obra.lancamentosSemClassificacao.length;
+    alertas.push({ ...base, tipo: "SEM_FASE_ITEM", prioridade: 2, mensagem: `${n} ${n === 1 ? "lançamento" : "lançamentos"} do período sem fase e item.`, acao: "Ver lançamentos", lancamentos: obra.lancamentosSemClassificacao });
+  }
+  if (obra.coberturaPlanner !== null && obra.coberturaPlanner !== undefined && obra.coberturaPlanner < COBERTURA_PLANNER_ATENCAO) {
+    alertas.push({ ...base, tipo: "BAIXA_COBERTURA_PLANNER", prioridade: 3, mensagem: `Só ${Math.round(obra.coberturaPlanner)}% das horas com fase e item estão no Planner.`, acao: "Análise temporal", href: link("analise-temporal") });
+  }
   return alertas;
 }
+// Benchmark não é ação da semana: vira pendência de cadastro, e só para obra
+// que já terminou (entregue ou encerrada).
+function benchmarkACobrar(obra) {
+  return obra.tipo !== "interno" && obra.ativo !== false && SITUACOES_ENCERRADAS.has(obra.situacao || "em_andamento") && Boolean(obra.benchmarkPendente);
+}
+
+// Sugestão para a primeira classificação (revisada pelo administrador antes de
+// gravar). Interna: nome com termo típico de trabalho do setor. Situação: obra
+// de cliente com lançamento nos últimos 30 dias fica em andamento; parada há
+// mais tempo, entregue; sem nenhum lançamento, pausada.
+const TERMOS_INTERNOS = ["reuniao", "coordenacao", "treinamento", "ti", "servidor", "computador", "licenca", "suporte", "site", "codigo", "escritorio", "empresa", "estagiari", "setor", "organizacional", "atividades", "revit", "3d", "ifc", "iluminancia", "laser", "memorial", "relatorio", "carimbo", "assinatura", "criacao", "viabilidade", "exame", "sow", "servicos gerais", "software", "dynamo", "manutencao"];
+const normalizarTexto = (valor) => String(valor ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+function pareceObraInterna(nome) {
+  const texto = normalizarTexto(nome), palavras = texto.split(" ");
+  return TERMOS_INTERNOS.some((termo) => termo.includes(" ") ? texto.includes(termo) : palavras.some((p) => (termo.length <= 4 ? p === termo : p.startsWith(termo))));
+}
+function sugerirClassificacao(obra) {
+  const tipo = pareceObraInterna(obra.nome) ? "interno" : "cliente";
+  if (tipo === "interno") return { tipo, situacao: "em_andamento" };
+  const dias = obra.diasSemMovimentacao;
+  return { tipo, situacao: dias === null || dias === undefined ? "pausada" : dias <= 30 ? "em_andamento" : "entregue" };
+}
+
 function calcularQualidadeDados(atividades, obras, idsPlanner) {
   const validas = atividadesUnicas(atividades).map((a) => ({ a, i: intervaloValido(a) }));
   const horas = (f) => validas.filter((x) => x.i && f(x.a)).reduce((s, x) => s + x.i.minutos, 0);
@@ -64,4 +101,4 @@ function calcularQualidadeDados(atividades, obras, idsPlanner) {
   return { fase: pct(horas((a) => projetoExigeFaseItem(a.projeto) && String(a.fase || "").trim()), totalClassificavel), totalClassificavel: totalClassificavel / 60, item: pct(horas((a) => projetoExigeFaseItem(a.projeto) && String(a.item || "").trim()), totalClassificavel), planner: pct(horas((a) => projetoExigeFaseItem(a.projeto) && idsPlanner.has(String(a.id))), totalClassificavel), intervalosValidos: pct(validas.filter((x) => x.i).length, validas.length), fichasCaracterizadas: pct(obras.filter((o) => !o.pendenciasFicha.length).length, obras.length), benchmarkAvaliado: pct(elegiveis.filter((o) => !o.benchmarkPendente).length, elegiveis.length) };
 }
 
-module.exports = { COBERTURA_PLANNER_ATENCAO, COBERTURA_PLANNER_BOA, DIAS_SEM_MOVIMENTACAO_ATENCAO, atividadesUnicas, calcularCoberturaPlanner, calcularQualidadeDados, calcularUltimaMovimentacao, classificarCoberturaPlanner, compararProjetosDetectadosCadastrados, construirAlertasGestao, diferencaDias, intervaloValido, completudeFicha, obterPendenciasFicha };
+module.exports = { SITUACOES_ENCERRADAS, benchmarkACobrar, pareceObraInterna, sugerirClassificacao, COBERTURA_PLANNER_ATENCAO, COBERTURA_PLANNER_BOA, DIAS_SEM_MOVIMENTACAO_ATENCAO, atividadesUnicas, calcularCoberturaPlanner, calcularQualidadeDados, calcularUltimaMovimentacao, classificarCoberturaPlanner, compararProjetosDetectadosCadastrados, construirAlertasGestao, diferencaDias, intervaloValido, completudeFicha, obterPendenciasFicha };

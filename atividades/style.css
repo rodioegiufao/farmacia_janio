@@ -2343,3 +2343,24 @@ body.delivery-report-open { overflow: hidden; }
 .delivery-report-disciplines th:nth-child(6) { width: 29%; }
 .delivery-report-disciplines table input, .delivery-report-disciplines table select { width: 100%; min-width: 0; }
 @media (max-width: 760px) { .delivery-report-disciplines table { min-width: 720px; } }
+
+/* União de estágios do Planner */
+.planner-checklist-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.planner-checklist-head h3 { margin: 0; }
+.planner-merge-open { padding: 6px 12px; font-size: .85rem; }
+.planner-merge-modal { justify-content: center; align-items: center; }
+.planner-merge-card { width: min(560px, 100%); }
+.planner-merge-header { padding-right: 30px; border-bottom: 1px solid var(--border-color); }
+.planner-merge-header h2 { margin: 0 0 6px; }
+.planner-merge-header p { margin: 0 0 14px; color: var(--text-light); line-height: 1.45; }
+.planner-merge-suggestions { display: grid; gap: 6px; }
+.planner-merge-suggestions:empty { display: none; }
+.planner-merge-suggestions > strong { color: var(--text-light); font-size: .85rem; }
+.planner-merge-suggestions button { display: flex; justify-content: space-between; gap: 10px; padding: 8px 12px; border: 1px solid var(--border-color); border-radius: 8px; background: var(--primary-dark); color: var(--text-lighter); text-align: left; box-shadow: none; }
+.planner-merge-suggestions button:hover, .planner-merge-suggestions button[aria-pressed="true"] { border-color: var(--accent-color, #4299e1); transform: none; }
+.planner-merge-suggestions small { color: var(--text-light); white-space: nowrap; }
+.planner-merge-preview { min-height: 1.5em; padding: 10px 12px; border-radius: 8px; background: var(--primary-dark); color: var(--text-lighter); line-height: 1.45; }
+.planner-merge-preview:empty { display: none; }
+.planner-merge-preview.is-error { border: 1px solid #fc8181; color: #feb2b2; }
+.planner-item-form label.planner-merge-confirm { display: flex; gap: 8px; align-items: flex-start; font-weight: 400; color: var(--text-lighter); }
+.planner-merge-confirm input[type="checkbox"] { flex: 0 0 auto; width: 18px; height: 18px; min-height: 0; margin: 2px 0 0; padding: 0; box-shadow: none; accent-color: var(--accent-color, #4299e1); }

@@ -522,7 +522,7 @@
             <label>Bucket<select id="plannerDetalhesBucket"></select></label>
           </div>
           <section class="planner-detail-section">
-            <h3 id="plannerChecklistTitulo">Lista de verificação</h3>
+            <div class="planner-checklist-head"><h3 id="plannerChecklistTitulo">Lista de verificação</h3><button type="button" class="secondary planner-merge-open" id="btnAbrirUnirEstagios" hidden><i class="fas fa-object-group" aria-hidden="true"></i> Unir estágios</button></div>
             <div id="plannerDetalhesChecklist" class="planner-detail-checklist"></div>
           </section>
           <label class="planner-notes">Anotações<textarea id="plannerDetalhesAnotacoes" rows="7"></textarea></label>
@@ -531,6 +531,21 @@
             <button type="button" class="secondary" id="btnExcluirPlanner">Excluir tarefa</button>
           </div>
         </form>
+      </div>
+    </div>
+    <div class="planner-item-modal planner-merge-modal" id="plannerUnirModal" hidden>
+      <div class="planner-item-card planner-merge-card" role="dialog" aria-modal="true" aria-labelledby="plannerUnirTitulo">
+        <button type="button" id="btnFecharUnirEstagios" class="planner-modal-close" aria-label="Fechar união de estágios">&times;</button>
+        <header class="planner-merge-header"><h2 id="plannerUnirTitulo">Unir estágios</h2><p>Para o mesmo serviço digitado de formas diferentes. As atividades do estágio que some passam para o que fica, e o nome também é corrigido nos lançamentos. As horas não mudam.</p></header>
+        <div class="planner-item-form">
+          <div id="plannerUnirSugestoes" class="planner-merge-suggestions"></div>
+          <label for="plannerUnirOrigem">Estágio que some</label><select id="plannerUnirOrigem"></select>
+          <label for="plannerUnirDestino">Estágio que fica</label><select id="plannerUnirDestino"></select>
+          <label for="plannerUnirNome">Nome final</label><input type="text" id="plannerUnirNome" maxlength="200" autocomplete="off">
+          <div id="plannerUnirPrevia" class="planner-merge-preview" role="status" aria-live="polite"></div>
+          <label class="planner-merge-confirm"><input type="checkbox" id="plannerUnirConfirmar"> Entendi que os lançamentos serão corrigidos e que isso não pode ser desfeito automaticamente.</label>
+          <div class="form-actions"><button type="button" class="primary" id="btnConfirmarUnirEstagios" disabled>Unir estágios</button><button type="button" class="secondary" id="btnCancelarUnirEstagios">Cancelar</button></div>
+        </div>
       </div>
     </div>
     <div class="planner-item-modal" id="plannerItemModal" hidden>

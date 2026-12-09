@@ -20,8 +20,12 @@ function statusFicha(caracteristica, tipologias = [], intervencoes = []) {
   if (caracteristica.categoria_registro === "empreendimento" && caracteristica.natureza && principal?.segmento && principal?.tipologia && intervencoes.length) return "caracterizada";
   return "parcial";
 }
+// Campos que entram na completude e nas pendências da ficha. Os demais
+// continuam na ficha, mas são opcionais: cobrar dez campos de cada obra fazia
+// todas aparecerem como pendentes.
+const CRITERIOS_ESSENCIAIS = new Set(["categoria_registro", "tipologia", "area_intervencao", "projetos"]);
 function criteriosFicha(caracteristica, tipologias = [], intervencoes = [], projetos = []) {
-  if (caracteristica?.caracterizacao_nao_aplicavel) return [];
+  if (caracteristica?.caracterizacao_nao_aplicavel || caracteristica?.categoria_registro === "interno") return [];
   const principal = tipologias.find((item) => item.principal);
   const tem = (valor) => valor !== null && valor !== undefined && valor !== "";
   return [
@@ -30,15 +34,15 @@ function criteriosFicha(caracteristica, tipologias = [], intervencoes = [], proj
     ["intervencoes", "Intervenção", intervencoes.length], ["area_intervencao", "Área de intervenção", tem(caracteristica?.area_intervencao)],
     ["pavimentos", "Pavimentos", tem(caracteristica?.pavimentos_acima)], ["projetos", "Projetos da Obra", projetos.length],
     ["benchmark", "Benchmark", caracteristica?.benchmark_status && caracteristica.benchmark_status !== "nao_avaliado"], ["observacoes", "Observações", caracteristica?.observacoes]
-  ].map(([campo, label, preenchido]) => ({ campo, label, preenchido: Boolean(preenchido) }));
+  ].map(([campo, label, preenchido]) => ({ campo, label, preenchido: Boolean(preenchido), essencial: CRITERIOS_ESSENCIAIS.has(campo) }));
 }
 function obterPendenciasFicha(caracteristica, tipologias = [], intervencoes = [], projetos = []) {
-  return criteriosFicha(caracteristica, tipologias, intervencoes, projetos).filter((item) => !item.preenchido).map(({ campo, label }) => ({ campo, label }));
+  return criteriosFicha(caracteristica, tipologias, intervencoes, projetos).filter((item) => item.essencial && !item.preenchido).map(({ campo, label }) => ({ campo, label }));
 }
 function completudeFicha(caracteristica, tipologias = [], intervencoes = [], projetos = []) {
   if (!caracteristica) return 0;
-  if (caracteristica.caracterizacao_nao_aplicavel) return 100;
-  const itens = criteriosFicha(caracteristica, tipologias, intervencoes, projetos);
+  if (caracteristica.caracterizacao_nao_aplicavel || caracteristica.categoria_registro === "interno") return 100;
+  const itens = criteriosFicha(caracteristica, tipologias, intervencoes, projetos).filter((item) => item.essencial);
   return Math.round(itens.filter((item) => item.preenchido).length / itens.length * 100);
 }
 function validarFicha(body) {

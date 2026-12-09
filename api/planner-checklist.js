@@ -8,6 +8,7 @@ const {
 const { agregarAtividadesDosItens, configurarPlannerAutomatico } = require("./_planner-sync");
 const { horasAtividade, obterClassificacoesAtividade } = require("../atividades/classificacoes");
 const { agruparDestinosPlanner } = require("../atividades/fase-item");
+const { previaUniaoEstagios, unirEstagios } = require("./_planner-unir-estagios");
 
 const CHECKLISTS_TABLE = "planner_checklists";
 const ITEMS_TABLE = "planner_checklist_itens";
@@ -273,6 +274,12 @@ module.exports = async function plannerChecklistHandler(req, res) {
     if (req.method === "PATCH" || req.method === "PUT") {
       const body = parseRequestBody(req);
       if (body.acao === "configurarAutomatico") return sendJson(res, 200, await configurarPlannerAutomatico({ ...body, user }));
+      if (body.acao === "previaUnirEstagios" || body.acao === "unirEstagios") {
+        requireAdmin(user);
+        const dados = { checklistId: body.checklistId, origemId: body.origemId, destinoId: body.destinoId, nomeFinal: body.nomeFinal };
+        try { return sendJson(res, 200, body.acao === "unirEstagios" ? await unirEstagios(dados) : await previaUniaoEstagios(dados)); }
+        catch (error) { if (error.statusCode) return sendJson(res, error.statusCode, { mensagem: error.message }); throw error; }
+      }
       const acaoItem = body.acao || (Object.prototype.hasOwnProperty.call(body, "concluido") ? "alterarConclusaoItens" : "");
       if (acaoItem === "atualizarDetalhesItem") {
         if (!body.checklistId || !body.itemId) return sendJson(res, 400, { mensagem: "Informe o checklist e o estágio." });

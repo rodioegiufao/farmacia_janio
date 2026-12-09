@@ -75,6 +75,9 @@
     },
     "api/atividades.js": {
       "maxDuration": 60
+    },
+    "api/planner-checklist.js": {
+      "maxDuration": 60
     }
   }
 }

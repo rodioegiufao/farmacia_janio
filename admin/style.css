@@ -145,3 +145,57 @@
 .admin-merge-confirm { display: flex; gap: .5rem; align-items: center; margin-top: .6rem; font-weight: 600; }
 .admin-merge-confirm input { width: auto; }
 .admin-danger-solid:disabled { opacity: .45; cursor: not-allowed; filter: grayscale(.4); }
+
+/* Gestão: situação das obras, ações da semana e classificação */
+.admin-gestao .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.admin-gestao-metric.warning strong { color: #f6d365; } .admin-gestao-metric.success strong { color: #6ee7a0; }
+[data-theme="light"] .admin-gestao-metric.warning strong { color: #8a6500; } [data-theme="light"] .admin-gestao-metric.success strong { color: #167744; }
+.admin-gestao-banner { display: flex; flex-wrap: wrap; gap: .8rem; align-items: center; justify-content: space-between; margin-bottom: 1rem; padding: .85rem 1rem; border: 1px solid rgba(234, 179, 8, .35); border-radius: .75rem; background: rgba(234, 179, 8, .08); }
+.admin-gestao-banner p { flex: 1 1 320px; margin: 0; font-size: .82rem; color: var(--text-light); }
+.admin-gestao-banner strong { color: var(--text-lighter); }
+.admin-gestao-section-head { display: flex; align-items: center; justify-content: space-between; gap: .6rem; margin-bottom: .7rem; }
+.admin-gestao-section-head h3 { margin: 0; font-size: .95rem; text-transform: uppercase; letter-spacing: .04em; }
+.admin-gestao-ok { margin: 0; padding: .8rem 1rem; border: 1px solid var(--border-color); border-radius: .7rem; color: var(--text-light); font-size: .82rem; }
+.admin-gestao-ok i { color: #22c55e; margin-right: .35rem; }
+.admin-gestao-acoes { display: grid; border: 1px solid var(--border-color); border-radius: .75rem; overflow: hidden; }
+.admin-gestao-acao { display: grid; grid-template-columns: minmax(180px, 240px) 1fr; gap: 1rem; padding: .8rem 1rem; border-bottom: 1px solid var(--border-color); background: var(--bg-card); }
+.admin-gestao-acao:last-child { border-bottom: 0; }
+.admin-gestao-acao-obra { display: grid; align-content: start; gap: .15rem; }
+.admin-gestao-acao-obra small { color: var(--text-light); font-size: .72rem; }
+.admin-gestao-acao-itens { display: grid; gap: .55rem; }
+.admin-gestao-acao-item { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; justify-content: space-between; }
+.admin-gestao-acao-item > p { flex: 1 1 240px; margin: 0; font-size: .8rem; color: var(--text-lighter); }
+.admin-gestao-inline { display: inline-flex; gap: .5rem; align-items: center; color: var(--text-light); font-size: .72rem; font-weight: 700; }
+.admin-gestao-situacao, .admin-gestao-classificacao select { min-width: 150px; padding: .35rem .5rem; font-size: .75rem; }
+.admin-gestao-mais { margin-top: .6rem; }
+.admin-gestao-details { margin-top: .7rem; }
+.admin-gestao-details > summary { cursor: pointer; color: var(--accent-light); font-size: .78rem; font-weight: 700; }
+.admin-gestao-details ul { margin: .5rem 0; padding-left: 1.1rem; color: var(--text-light); font-size: .75rem; line-height: 1.6; }
+.admin-gestao-details p { margin: .3rem 0 0; color: var(--text-light); font-size: .72rem; }
+.admin-gestao-acao-item .admin-gestao-details { flex-basis: 100%; margin-top: 0; }
+.admin-gestao-internas ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: .25rem 1.5rem; padding-left: 0; list-style: none; }
+.admin-gestao-internas li { display: flex; justify-content: space-between; gap: .5rem; border-bottom: 1px dashed var(--border-color); }
+.admin-gestao-num { white-space: nowrap; }
+.admin-gestao-num small { display: block; color: var(--text-light); font-size: .68rem; }
+.admin-gestao-muted { color: var(--text-light); font-size: .72rem; }
+.admin-quick-filters button span { margin-left: .2rem; opacity: .75; }
+.admin-gestao-cadastro { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: .65rem; }
+.admin-gestao-cadastro article { display: flex; flex-wrap: wrap; gap: .3rem .6rem; align-items: center; padding: .75rem 1rem; border: 1px solid var(--border-color); border-radius: .7rem; background: var(--bg-card); }
+.admin-gestao-cadastro strong { font-size: 1.25rem; color: var(--text-lighter); }
+.admin-gestao-cadastro span { flex: 1 1 140px; color: var(--text-light); font-size: .75rem; }
+.admin-gestao-quality > div { margin-top: .6rem; }
+.admin-gestao-classificacao-head { display: flex; flex-wrap: wrap; gap: 1rem; align-items: flex-end; justify-content: space-between; margin-bottom: .8rem; }
+.admin-gestao-classificacao-head > div { flex: 1 1 380px; }
+.admin-gestao-classificacao-head h3 { margin: 0 0 .3rem; }
+.admin-gestao-classificacao-head p { margin: 0; color: var(--text-light); font-size: .8rem; line-height: 1.5; }
+.admin-gestao-classificacao-head label { display: grid; gap: .25rem; min-width: 220px; color: var(--text-light); font-size: .72rem; font-weight: 700; }
+.admin-gestao-classificacao td strong { display: inline; }
+.admin-gestao-classificacao .admin-work-code { display: block; }
+.admin-gestao-classificacao-acoes { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; margin-top: .8rem; padding: .7rem 0; background: var(--bg-dark, var(--bg-card)); }
+.admin-gestao-classificacao-acoes span { color: var(--text-light); font-size: .78rem; }
+@media (max-width: 700px) {
+  .admin-gestao-acao { grid-template-columns: 1fr; gap: .5rem; }
+  .admin-gestao-situacao, .admin-gestao-classificacao select { width: 100%; }
+  .admin-gestao-inline { display: grid; width: 100%; }
+}
+#sec-identificacao label[for="fSituacao"] { display: block; margin-bottom: .9rem; }

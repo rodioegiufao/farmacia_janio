@@ -1,5 +1,6 @@
 const { parseRequestBody, requireUser, sendJson, supabaseRequest, supabaseRequestTodos } = require("./_auth");
-const { listarObras, localizarObraPorId, resolverOuCriarObra } = require("./_obras");
+const { atualizarSituacaoObras, listarObras, localizarObraPorId, resolverOuCriarObra } = require("./_obras");
+const { cadastrarProjetosDetectados } = require("./_obra-projetos");
 const { chaveProjeto, completudeFicha, exigirAdmin, obterPendenciasFicha, statusFicha, validarFicha } = require("./_obra-ficha");
 const { previaMesclagem, executarMesclagem } = require("./_obra-mesclagem");
 
@@ -66,6 +67,35 @@ module.exports = async function obrasAdminHandler(req, res) {
       console.info(`Obras mescladas por ${user.nome || user.usuario}: ${resultado.origem.codigo} -> ${resultado.obra.codigo}`);
       return sendJson(res, 200, resultado);
     }
+    // Situação de uma obra (Gestão: mudar direto na linha da obra).
+    if (req.method === "POST" && body.acao === "atualizarSituacao") {
+      await atualizarSituacaoObras([{ obraId: String(body.obraId || ""), situacao: String(body.situacao || "") }]);
+      return sendJson(res, 200, { atualizadas: 1 });
+    }
+    // Classificação em lote (Gestão: "Revisar classificação"): tipo Cliente/Interno
+    // na ficha e situação na obra. Depois cadastra os projetos das obras de cliente.
+    if (req.method === "POST" && body.acao === "classificarObras") {
+      const itens = Array.isArray(body.itens) ? body.itens : [];
+      if (!itens.length || itens.length > 1000) return sendJson(res, 400, { error: "Envie de 1 a 1000 obras." });
+      if (itens.some((item) => !["cliente", "interno"].includes(item.tipo))) return sendJson(res, 422, { error: "Tipo de obra inválido." });
+      await atualizarSituacaoObras(itens.map((item) => ({ obraId: String(item.obraId || ""), situacao: String(item.situacao || "") })));
+      const ids = itens.map((item) => String(item.obraId));
+      const atuais = new Map((await supabaseRequestTodos("obra_caracteristicas", `?obra_id=in.(${idsFiltro(ids)})&select=obra_id,categoria_registro&order=obra_id.asc`)).map((c) => [String(c.obra_id), c.categoria_registro]));
+      const agora = new Date().toISOString();
+      const fichas = itens.map((item) => {
+        const atual = atuais.get(String(item.obraId));
+        const categoria = item.tipo === "interno" ? "interno" : (atual && atual !== "interno" ? atual : "empreendimento");
+        return { obra_id: item.obraId, categoria_registro: categoria, atualizado_por: user.id || null, atualizado_em: agora };
+      }).filter((ficha) => ficha.categoria_registro !== atuais.get(String(ficha.obra_id)));
+      for (let inicio = 0; inicio < fichas.length; inicio += 200) {
+        await supabaseRequest("obra_caracteristicas", "?on_conflict=obra_id", { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify(fichas.slice(inicio, inicio + 200)) });
+      }
+      const projetos = await cadastrarProjetosDetectados();
+      return sendJson(res, 200, { classificadas: itens.length, fichasAlteradas: fichas.length, projetosCadastrados: projetos.adicionados });
+    }
+    if (req.method === "POST" && body.acao === "cadastrarProjetosDetectados") {
+      return sendJson(res, 200, await cadastrarProjetosDetectados());
+    }
     if (req.method === "POST" && body.acao === "sincronizarProjetos") {
       const obra = await localizarObraPorId(body.obraId); if (!obra) return sendJson(res, 404, { error: "Obra não encontrada." });
       const dados = await carregarRelacionados([obra]); const ficha = montarObra(obra, dados);
@@ -76,6 +106,7 @@ module.exports = async function obrasAdminHandler(req, res) {
     if (req.method === "PUT") {
       const obra = await localizarObraPorId(body.obraId); if (!obra) return sendJson(res, 404, { error: "Obra não encontrada." });
       const ficha = validarFicha(body); const agora = new Date().toISOString();
+      if (body.situacao && body.situacao !== obra.situacao) await atualizarSituacaoObras([{ obraId: obra.id, situacao: String(body.situacao) }]);
       const existente = await supabaseRequest("obra_caracteristicas", `?obra_id=eq.${encodeURIComponent(obra.id)}&select=obra_id,criado_por,criado_em`);
       await supabaseRequest("obra_caracteristicas", "?on_conflict=obra_id", { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=representation" }, body: JSON.stringify({ ...ficha.caracteristica, obra_id: obra.id, criado_por: existente[0]?.criado_por || user.id, criado_em: existente[0]?.criado_em || agora, atualizado_por: user.id, atualizado_em: agora }) });
       await substituir("obra_tipologias", obra.id, ficha.tipologias.map((item) => ({ obra_id: obra.id, ...item })));

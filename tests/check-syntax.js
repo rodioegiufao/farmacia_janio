@@ -10,6 +10,8 @@ const arquivos = [
   "atividades/planner-gantt-relatorio.js",
   "api/obras-admin.js",
   "api/exportar-dados.js",
+  "api/_obra-mesclagem.js",
+  "admin/script.js",
   "api/_obra-ficha.js",
   "atividades/dashboard-classificacao.js",
   "atividades/atividades-api.js",

@@ -69,6 +69,9 @@
     },
     "api/exportar-dados.js": {
       "maxDuration": 60
+    },
+    "api/obras-admin.js": {
+      "maxDuration": 60
     }
   }
 }

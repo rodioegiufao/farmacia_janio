@@ -1,6 +1,7 @@
 const { parseRequestBody, requireUser, sendJson, supabaseRequest, supabaseRequestTodos } = require("./_auth");
 const { listarObras, localizarObraPorId, resolverOuCriarObra } = require("./_obras");
 const { chaveProjeto, completudeFicha, exigirAdmin, obterPendenciasFicha, statusFicha, validarFicha } = require("./_obra-ficha");
+const { previaMesclagem, executarMesclagem } = require("./_obra-mesclagem");
 
 function idsFiltro(ids) { return ids.map((id) => encodeURIComponent(id)).join(","); }
 async function carregarRelacionados(obras) {
@@ -56,6 +57,14 @@ module.exports = async function obrasAdminHandler(req, res) {
     if (req.method === "POST" && body.acao === "criar") {
       const obra = await resolverOuCriarObra({ nomeObra: body.nome, usuarioId: user.id, origemCriacao: "administracao" });
       return sendJson(res, 201, obra);
+    }
+    if (req.method === "POST" && body.acao === "previaMesclagem") {
+      return sendJson(res, 200, await previaMesclagem(String(body.origemId || ""), String(body.destinoId || "")));
+    }
+    if (req.method === "POST" && body.acao === "mesclar") {
+      const resultado = await executarMesclagem({ origemId: String(body.origemId || ""), destinoId: String(body.destinoId || ""), novoNome: body.novoNome });
+      console.info(`Obras mescladas por ${user.nome || user.usuario}: ${resultado.origem.codigo} -> ${resultado.obra.codigo}`);
+      return sendJson(res, 200, resultado);
     }
     if (req.method === "POST" && body.acao === "sincronizarProjetos") {
       const obra = await localizarObraPorId(body.obraId); if (!obra) return sendJson(res, 404, { error: "Obra não encontrada." });

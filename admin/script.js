@@ -390,6 +390,12 @@ function inicializarModuloObras() {
   document.querySelectorAll("[data-admin-tab]").forEach((button) => button.addEventListener("click", () => ativarAba(button.dataset.adminTab)));
   ["obrasBusca", "obrasFiltroFicha", "obrasFiltroCategoria", "obrasFiltroNatureza", "obrasFiltroBenchmark", "obrasFiltroAtivo", "obrasOrdenacao"].forEach((id) => document.getElementById(id)?.addEventListener("input", renderizarObras));
   document.getElementById("novaObra")?.addEventListener("click", () => abrirModal("obraModal", "novaObraNome"));
+  document.getElementById("mesclarObras")?.addEventListener("click", abrirMesclagemObras);
+  ["mesclarOrigem", "mesclarDestino"].forEach((id) => document.getElementById(id)?.addEventListener("change", aoMudarSelecaoMesclagem));
+  document.getElementById("mesclarPreviaBtn")?.addEventListener("click", carregarPreviaMesclagem);
+  document.getElementById("mesclarConfirma")?.addEventListener("change", (event) => { document.getElementById("mesclarExecutarBtn").disabled = !event.target.checked; });
+  document.getElementById("mesclarObraForm")?.addEventListener("submit", executarMesclagemObras);
+  document.getElementById("mesclarSugestoes")?.addEventListener("click", (event) => { const botao = event.target.closest("[data-sugestao-origem]"); if (!botao) return; selecionarMesclagem(botao.dataset.sugestaoOrigem, botao.dataset.sugestaoDestino); });
   document.getElementById("obraForm")?.addEventListener("submit", criarObraAdmin);
   document.getElementById("confirmarAlternarObra")?.addEventListener("click", alternarObra);
   document.getElementById("limparFiltros")?.addEventListener("click", limparFiltrosObras);
@@ -481,3 +487,98 @@ function solicitarAlternarObra(){if(!obraAberta.ativo){alternarObra();return;}do
 async function alternarObra(){const id=obraAberta.id;try{await fetch(OBRAS_URL,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({id,nome:valor("fNome"),ativo:!obraAberta.ativo})}).then(validarResposta);fecharModal("confirmarObraModal");await carregarObras();await abrirFicha(id);mostrarToast(obraAberta.ativo?"Obra reativada.":"Obra desativada.");}catch(erro){mostrarToast(erro.message,true);}}
 async function sincronizarProjetos(){const id=obraAberta.id;try{const data=await fetch(OBRAS_ADMIN_URL,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({acao:"sincronizarProjetos",obraId:id})}).then(validarResposta);await abrirFicha(id);mostrarToast(`${data.adicionados||0} projetos sincronizados.`);}catch(erro){mostrarToast(erro.message,true);}}
 function mostrarMensagemObra(mensagem,erro=false){mostrarToast(mensagem,erro);}
+
+// ---------- Mesclar obras duplicadas ----------
+function normalizarNomeComparacao(nome) { return String(nome || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim(); }
+function distanciaEdicao(a, b) {
+  const linha = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i += 1) {
+    let anterior = linha[0]; linha[0] = i;
+    for (let j = 1; j <= b.length; j += 1) { const atual = linha[j]; linha[j] = Math.min(linha[j] + 1, linha[j - 1] + 1, anterior + (a[i - 1] === b[j - 1] ? 0 : 1)); anterior = atual; }
+  }
+  return linha[b.length];
+}
+// Pares de obras com nomes quase iguais (erro de digitação, acento, caixa alta) — a obra com mais movimentação é sugerida para permanecer.
+function sugerirObrasDuplicadas() {
+  const gestao = new Map((globalThis.GESTAO_ADMIN_DADOS?.obras || []).map((o) => [o.id, o]));
+  const peso = (o) => Number(gestao.get(o.id)?.atividades ?? gestao.get(o.id)?.totalAtividades ?? 0) + (o.projetos?.length || 0) + (o.caracteristica ? 5 : 0);
+  const obras = obrasAdmin.filter((o) => o.ativo !== false).map((o) => ({ obra: o, nome: normalizarNomeComparacao(o.nome) }));
+  const pares = [];
+  for (let i = 0; i < obras.length; i += 1) for (let j = i + 1; j < obras.length; j += 1) {
+    const a = obras[i], b = obras[j];
+    if (Math.min(a.nome.length, b.nome.length) < 4) continue;
+    const limite = Math.max(1, Math.floor(Math.min(a.nome.length, b.nome.length) / 6));
+    if (a.nome === b.nome || distanciaEdicao(a.nome, b.nome) <= limite) {
+      const [fica, sai] = peso(a.obra) >= peso(b.obra) ? [a.obra, b.obra] : [b.obra, a.obra];
+      pares.push({ fica, sai });
+    }
+  }
+  return pares;
+}
+function opcoesObrasMesclagem(selecionada = "") {
+  return `<option value="">Selecione</option>${[...obrasAdmin].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")).map((o) => `<option value="${escapeHtml(o.id)}" ${o.id === selecionada ? "selected" : ""}>${escapeHtml(`${o.codigo} — ${o.nome}${o.ativo === false ? " (inativa)" : ""}`)}</option>`).join("")}`;
+}
+function abrirMesclagemObras() {
+  document.getElementById("mesclarObraForm").reset();
+  document.getElementById("mesclarOrigem").innerHTML = opcoesObrasMesclagem();
+  document.getElementById("mesclarDestino").innerHTML = opcoesObrasMesclagem();
+  const sugestoes = sugerirObrasDuplicadas();
+  document.getElementById("mesclarSugestoes").innerHTML = sugestoes.length
+    ? `<strong>Possíveis duplicadas</strong>${sugestoes.map(({ fica, sai }) => `<button type="button" data-sugestao-origem="${escapeHtml(sai.id)}" data-sugestao-destino="${escapeHtml(fica.id)}">${escapeHtml(`${sai.codigo} ${sai.nome}`)} <i class="fa-solid fa-arrow-right"></i> ${escapeHtml(`${fica.codigo} ${fica.nome}`)}</button>`).join("")}`
+    : "";
+  limparPreviaMesclagem();
+  abrirModal("mesclarObraModal", "mesclarOrigem");
+}
+function selecionarMesclagem(origemId, destinoId) {
+  document.getElementById("mesclarOrigem").value = origemId;
+  document.getElementById("mesclarDestino").value = destinoId;
+  aoMudarSelecaoMesclagem();
+}
+function aoMudarSelecaoMesclagem() {
+  const destino = obrasAdmin.find((o) => o.id === valor("mesclarDestino"));
+  document.getElementById("mesclarNome").value = destino?.nome || "";
+  limparPreviaMesclagem();
+}
+function limparPreviaMesclagem() {
+  const previa = document.getElementById("mesclarPrevia"); previa.hidden = true; previa.innerHTML = "";
+  document.getElementById("mesclarConfirmaLabel").hidden = true; document.getElementById("mesclarConfirma").checked = false;
+  const executar = document.getElementById("mesclarExecutarBtn"); executar.hidden = true; executar.disabled = true;
+  document.getElementById("mesclarPreviaBtn").hidden = false;
+}
+async function carregarPreviaMesclagem() {
+  const origemId = valor("mesclarOrigem"), destinoId = valor("mesclarDestino");
+  if (!origemId || !destinoId) { mostrarToast("Escolha a obra duplicada e a obra que permanece.", true); return; }
+  if (origemId === destinoId) { mostrarToast("Escolha duas obras diferentes.", true); return; }
+  const botao = document.getElementById("mesclarPreviaBtn"); botao.disabled = true; botao.textContent = "Calculando...";
+  try {
+    const previa = await fetch(OBRAS_ADMIN_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "previaMesclagem", origemId, destinoId }) }).then(validarResposta);
+    const m = previa.mover, plural = (n, s, p) => `${n} ${n === 1 ? s : p}`;
+    const linhas = [
+      plural(m.atividades, "atividade registrada", "atividades registradas"),
+      plural(m.atividadesSemanais, "atividade semanal", "atividades semanais"),
+      plural(m.tarefasPlanner, "tarefa do Planner movida", "tarefas do Planner movidas"),
+      m.tarefasPlannerUnificadas.length ? `${plural(m.tarefasPlannerUnificadas.length, "tarefa do Planner unificada", "tarefas do Planner unificadas")} (mesmo projeto nas duas obras): ${m.tarefasPlannerUnificadas.join(", ")}` : "",
+      plural(m.entregas, "entrega", "entregas"),
+      plural(m.projetosFicha, "projeto da ficha técnica", "projetos da ficha técnica")
+    ].filter(Boolean);
+    const previaEl = document.getElementById("mesclarPrevia");
+    previaEl.innerHTML = `<p><strong>${escapeHtml(`${previa.origem.codigo} ${previa.origem.nome}`)}</strong> será incorporada em <strong>${escapeHtml(`${previa.destino.codigo} ${previa.destino.nome}`)}</strong>:</p><ul>${linhas.map((l) => `<li>${escapeHtml(l)}</li>`).join("")}</ul>${previa.avisos.length ? `<div class="admin-merge-warnings">${previa.avisos.map((a) => `<p><i class="fa-solid fa-triangle-exclamation"></i> ${escapeHtml(a)}</p>`).join("")}</div>` : ""}`;
+    previaEl.hidden = false;
+    document.getElementById("mesclarConfirmaLabel").hidden = false;
+    document.getElementById("mesclarExecutarBtn").hidden = false;
+    botao.hidden = true;
+  } catch (erro) { mostrarToast(erro.message, true); }
+  finally { botao.disabled = false; botao.textContent = "Ver prévia"; }
+}
+async function executarMesclagemObras(event) {
+  event.preventDefault();
+  if (!document.getElementById("mesclarConfirma").checked) return;
+  const botao = document.getElementById("mesclarExecutarBtn"); botao.disabled = true; botao.textContent = "Mesclando...";
+  try {
+    const resultado = await fetch(OBRAS_ADMIN_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "mesclar", origemId: valor("mesclarOrigem"), destinoId: valor("mesclarDestino"), novoNome: valor("mesclarNome").trim() }) }).then(validarResposta);
+    fecharModal("mesclarObraModal");
+    await carregarObras();
+    mostrarToast(`${resultado.origem.codigo} incorporada em ${resultado.obra.codigo} — ${resultado.obra.nome}: ${resultado.atividades} atividades, ${resultado.tarefasMovidas + resultado.tarefasUnificadas} tarefas do Planner.`);
+  } catch (erro) { mostrarToast(`Não foi possível mesclar: ${erro.message}. Você pode repetir a operação com as mesmas obras para concluir.`, true); }
+  finally { botao.disabled = false; botao.textContent = "Mesclar obras"; }
+}

@@ -71,4 +71,16 @@ assert.ok(virtualLogica?.somenteLeitura, "Lógica sem Planner aparece como proje
 assert.equal(virtualLogica.itens[0].etapa, "Documentos");
 assert.ok(!checklists.some((c) => c.projeto === "Todos"), "nada desse lançamento fica em Todos");
 
+// 6. Gantt: estágio sem atividade não vira linha de 0h00, mesmo com
+// "Somente com movimentação" desmarcado
+const gantt = require("../atividades/planner-gantt");
+const comHoras = { id: "x1", data_inicio: "2026-12-01", hora_inicio: "08:00", data_termino: "2026-12-01", hora_termino: "09:00", minutosRateados: 60 };
+const estrutura = gantt.construirEstruturaGantt([
+  { id: "c1", obraId: "o1", obra: "FIOCRUZ", projeto: "Todos", itens: [{ id: "vazio", etapa: "Demanda", atividade: "TCE", concluido: true, atividadesVinculadas: [] }] },
+  { id: "c2", obraId: "o1", obra: "FIOCRUZ", projeto: "Elétrico Baixa Tensão", itens: [{ id: "cheio", etapa: "Documentos", atividade: "Link", atividadesVinculadas: [comHoras] }, { id: "zero", etapa: "Documentos", atividade: "Plotagem", atividadesVinculadas: [] }] }
+], { ocultarSemAtividade: false, periodo: { inicio: "2026-12-01", fim: "2026-12-31" } });
+assert.equal(estrutura.length, 1);
+assert.deepEqual(estrutura[0].projetos.map((p) => p.projeto), ["Elétrico Baixa Tensão"], "o Planner Todos só com estágio vazio não aparece");
+assert.deepEqual(estrutura[0].projetos[0].fases[0].itens.map((i) => i.id), ["cheio"]);
+
 console.log("planner-todos-documentos.test.js: ok");

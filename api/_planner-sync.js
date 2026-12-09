@@ -1,7 +1,7 @@
 const { supabaseRequest, supabaseRequestTodos } = require("./_auth");
 const { normalizarChavePlanner, normalizarProjetoPlanner, obterProjetoPlanner, obterCodigoProjetoPlanner, obterBucketModeloPlanner } = require("../atividades/planner-modelos");
 const { separarItens, taxonomiaPlannerCompleta, projetoExigeFaseItem, agruparDestinosPlanner, destinoPlannerDaClassificacao, ehProjetoTodos } = require("../atividades/fase-item");
-const { minutosDaClassificacao, obterClassificacoesAtividade } = require("../atividades/classificacoes");
+const { duracaoAtividadeMinutos, minutosDaClassificacao, obterClassificacoesAtividade } = require("../atividades/classificacoes");
 
 const CHECKLISTS_TABLE = "planner_checklists";
 const ITEMS_TABLE = "planner_checklist_itens";
@@ -148,8 +148,17 @@ async function limparItensOrfaos(vinculos) {
   const candidatos = ids.filter((id) => !vinculados.has(String(id)));
   if (!candidatos.length) return;
   const filtroCandidatos = candidatos.map(encodeURIComponent).join(",");
-  const itens = await supabaseRequestTodos(ITEMS_TABLE, `?id=in.(${filtroCandidatos})&origem=eq.atividade&concluido=eq.false&data_prevista=is.null&hora_prevista=is.null&responsavel=is.null&observacoes=is.null&select=id`);
-  const orfaos = (itens || []).map((item) => item.id).filter(Boolean);
+  const itens = await supabaseRequestTodos(ITEMS_TABLE, `?id=in.(${filtroCandidatos})&origem=eq.atividade&data_prevista=is.null&hora_prevista=is.null&responsavel=is.null&observacoes=is.null&select=id,checklist_id,concluido`);
+  // Em "Todos" os estágios só existem por causa das atividades (Demanda › TCE
+  // etc.): sem atividade, saem mesmo marcados como concluídos. Nos demais
+  // projetos, um estágio concluído é mantido.
+  const concluidos = (itens || []).filter((item) => item.concluido);
+  const checklistsTodos = new Set();
+  if (concluidos.length) {
+    const ids = [...new Set(concluidos.map((item) => item.checklist_id))].map(encodeURIComponent).join(",");
+    (await supabaseRequestTodos(CHECKLISTS_TABLE, `?id=in.(${ids})&select=id,projeto&order=id.asc`)).filter((c) => ehProjetoTodos(c.projeto)).forEach((c) => checklistsTodos.add(String(c.id)));
+  }
+  const orfaos = (itens || []).filter((item) => !item.concluido || checklistsTodos.has(String(item.checklist_id))).map((item) => item.id).filter(Boolean);
   if (orfaos.length) await supabaseRequest(ITEMS_TABLE, `?id=in.(${orfaos.map(encodeURIComponent).join(",")})`, { method: "DELETE" });
 }
 
@@ -183,7 +192,14 @@ async function sincronizarAtividadeComPlanner(atividade, { user, checklistId } =
   // Um grupo por Planner de destino. Fora de "Todos" há sempre um só grupo, o do
   // próprio projeto; em "Todos", cada disciplina das fases documentais vai para
   // o Planner dela, e o restante (ART, Demanda, itens livres) continua em "Todos".
-  const grupos = agruparDestinosPlanner(atividade.projeto, classificacoes);
+  // Uma disciplina que ficou com 0 min no rateio (ex.: 7 min divididos entre 12
+  // itens) não ganha vínculo: o total continua batendo e o Planner não mostra
+  // estágios de 0h. Atividade ainda em aberto (sem duração) vincula tudo.
+  const comDuracao = duracaoAtividadeMinutos(atividade) > 0;
+  const grupos = agruparDestinosPlanner(atividade.projeto, classificacoes)
+    .map((grupo) => ({ ...grupo, classificacoes: comDuracao ? grupo.classificacoes.filter((c) => c.minutosDedicados > 0) : grupo.classificacoes }))
+    .filter((grupo) => grupo.classificacoes.length);
+  if (!grupos.length) { const antigos = await removerVinculosAtividade(atividade.id); await limparItensOrfaos(antigos); return { status: "ignorado" }; }
   const localizados = [];
   for (const grupo of grupos) {
     const localizado = await localizarOuCriarPlanner({ ...atividade, projeto: grupo.projeto }, user, checklistId);
@@ -211,14 +227,14 @@ async function sincronizarAtividadeComPlanner(atividade, { user, checklistId } =
 }
 // Estágios do Planner "Todos" que pertencem a uma disciplina (Link › Iluminação
 // etc.), com o destino deles: Elétrico Baixa Tensão › Documentos › Link.
-async function estagiosTodosComDestino() {
+async function estagiosTodosComDestino({ todos = false } = {}) {
   const planners = await supabaseRequestTodos(CHECKLISTS_TABLE, "?projeto=eq.Todos&select=*&order=id.asc");
   const itens = [];
   for (let inicio = 0; inicio < planners.length; inicio += 75) {
     const ids = planners.slice(inicio, inicio + 75).map((p) => encodeURIComponent(p.id)).join(",");
     itens.push(...await supabaseRequestTodos(ITEMS_TABLE, `?checklist_id=in.(${ids})&select=*&order=id.asc`));
   }
-  const comDestino = itens.map((item) => ({ ...item, destino: destinoPlannerDaClassificacao("Todos", item.etapa, item.atividade || item.estagio) })).filter((item) => item.destino.redirecionado);
+  const comDestino = itens.map((item) => ({ ...item, destino: destinoPlannerDaClassificacao("Todos", item.etapa, item.atividade || item.estagio) })).filter((item) => todos || item.destino.redirecionado);
   const vinculados = new Set();
   for (let inicio = 0; inicio < comDestino.length; inicio += 100) {
     const ids = comDestino.slice(inicio, inicio + 100).map((i) => encodeURIComponent(i.id)).join(",");
@@ -271,10 +287,12 @@ async function transferirFila(fila, user) {
 // Depois de mover as atividades: apaga de "Todos" os estágios de disciplina que
 // ficaram sem atividade. Os que têm prazo, responsável ou observação ficam.
 async function limparEstagiosTodosMovidos() {
-  const { itens } = await estagiosTodosComDestino();
+  // Todos os estágios de "Todos" sem atividade (documentos movidos e sobras
+  // como Demanda › TCE de 0h), exceto os com prazo, responsável ou observação.
+  const { itens } = await estagiosTodosComDestino({ todos: true });
   const ids = itens.filter((i) => !i.vinculado && !i.data_prevista && !i.hora_prevista && !String(i.responsavel || "").trim() && !String(i.observacoes || "").trim()).map((i) => i.id);
   for (let inicio = 0; inicio < ids.length; inicio += 100) await supabaseRequest(ITEMS_TABLE, `?id=in.(${ids.slice(inicio, inicio + 100).map(encodeURIComponent).join(",")})`, { method: "DELETE" });
-  return { removidos: ids.length, mantidos: itens.length - ids.length };
+  return { removidos: ids.length, mantidos: itens.filter((i) => !i.vinculado).length - ids.length };
 }
 // Reaplica a sincronização às atividades "Todos" já lançadas, em lotes, para
 // levar os documentos antigos aos Planners das disciplinas. Ao terminar, apaga

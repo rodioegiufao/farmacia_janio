@@ -116,11 +116,13 @@
       const itensPorFase = new Map();
       (checklist.itens || []).forEach((item) => {
         const intervalos = obterAtividadesValidasGantt(item).filter((intervalo) => correspondeFiltrosAtividade(intervalo.atividade, filtrosAtividade)), no = { ...criarNo("item", item.id, item.estagio || item.atividade || item.texto || "Item", intervalos, periodo), ...item, checklistId: checklist.id };
-        if (ocultarSemAtividade && !no.metricas.diasAtivos) return;
+        // O Gantt é feito das horas lançadas: estágio sem nenhuma atividade (ou só
+        // com rateio de 0 min) não tem o que desenhar e nunca vira linha de 0h00.
+        if (!intervalos.length || (ocultarSemAtividade && !no.metricas.diasAtivos)) return;
         const faseNome = item.etapa || "Outros"; if (!itensPorFase.has(faseNome)) itensPorFase.set(faseNome, []); itensPorFase.get(faseNome).push(no);
       });
       const fases = [...itensPorFase].map(([nome, itens]) => ({ ...criarNo("fase", `${checklist.id}:${nome}`, nome, itens.flatMap((i) => i.intervalos), periodo, itens), itens }));
-      if (ocultarSemAtividade && !fases.length) return;
+      if (!fases.length) return;
       const projeto = { ...criarNo("projeto", checklist.id, checklist.nomeTarefa || checklist.projeto || "Projeto", fases.flatMap((f) => f.intervalos), periodo, fases), fases };
       projeto.projeto = checklist.projeto;
       const chave = checklist.obraId || checklist.obra || "Sem obra";

@@ -1,6 +1,6 @@
 const { parseRequestBody, requireInternalUser, sendJson, supabaseRequest, supabaseRequestTodos } = require("./_auth");
 const { enriquecerRegistrosComObras, resolverOuCriarObra } = require("./_obras");
-const { limparItensOrfaos, normalizarItemPlanner, removerVinculosAtividade, sincronizarAtividadeComPlanner } = require("./_planner-sync");
+const { limparItensOrfaos, normalizarItemPlanner, removerVinculosAtividade, reorganizarPlannerTodos, sincronizarAtividadeComPlanner } = require("./_planner-sync");
 const { projetoExigeFaseItem, separarItens } = require("../atividades/fase-item");
 const { normalizarChavePlanner } = require("../atividades/planner-modelos");
 const { duracaoAtividadeMinutos, obterClassificacoesAtividade, validarRateio } = require("../atividades/classificacoes");
@@ -329,6 +329,10 @@ module.exports = async function atividadesHandler(req, res) {
       if (body.acao === "finalizarAtividade") {
         if (!body.id) return sendJson(res, 400, { error: "ID da atividade não informado." });
         return sendJson(res, 200, await finalizarAtividadePorId(body.id, user));
+      }
+      if (body.acao === "reorganizarPlannerTodos") {
+        if (user.perfil !== "admin") return sendJson(res, 403, { error: "Apenas administradores podem reorganizar o Planner." });
+        return sendJson(res, 200, await reorganizarPlannerTodos({ user, apos: body.apos || "", limite: body.limite, etapa: body.etapa || "" }));
       }
       if (body.acao === "sincronizarPlanner") {
         const rows = await supabaseRequest(SUPABASE_TABLE, `?id=eq.${encodeURIComponent(body.id)}&select=*`);

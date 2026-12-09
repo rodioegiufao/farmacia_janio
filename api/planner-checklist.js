@@ -7,6 +7,7 @@ const {
 } = require("../atividades/planner-modelos");
 const { agregarAtividadesDosItens, configurarPlannerAutomatico } = require("./_planner-sync");
 const { horasAtividade, obterClassificacoesAtividade } = require("../atividades/classificacoes");
+const { agruparDestinosPlanner } = require("../atividades/fase-item");
 
 const CHECKLISTS_TABLE = "planner_checklists";
 const ITEMS_TABLE = "planner_checklist_itens";
@@ -136,9 +137,9 @@ function fromDatabaseRecord(record) {
 function incorporarAtividadesReais(checklists, atividades) {
   const saida = (checklists || []).map((c) => ({ ...c, itens: (c.itens || []).map((i) => ({ ...i, atividadesVinculadas: [...(i.atividadesVinculadas || [])] })) }));
   const vinculadas = new Set(saida.flatMap((c) => c.itens.flatMap((i) => i.atividadesVinculadas.map((a) => String(a.id || "")).filter(Boolean))));
-  const localizarProjeto = (atividade) => saida.find((c) => String(c.obraId) === String(atividade.obra_id || atividade.obraId) && normalizarChavePlanner(c.projeto) === normalizarChavePlanner(atividade.projeto));
-  const criarProjetoVirtual = (atividade) => {
-    const obraId = atividade.obra_id || atividade.obraId || atividade.obra || "sem-obra", projeto = texto(atividade.projeto) || "Sem projeto";
+  const localizarProjeto = (atividade, projeto = atividade.projeto) => saida.find((c) => String(c.obraId) === String(atividade.obra_id || atividade.obraId) && normalizarChavePlanner(c.projeto) === normalizarChavePlanner(projeto));
+  const criarProjetoVirtual = (atividade, projetoDestino = atividade.projeto) => {
+    const obraId = atividade.obra_id || atividade.obraId || atividade.obra || "sem-obra", projeto = texto(projetoDestino) || "Sem projeto";
     const existente = saida.find((c) => c.somenteLeitura && String(c.obraId) === String(obraId) && normalizarChavePlanner(c.projeto) === normalizarChavePlanner(projeto));
     if (existente) return existente;
     const virtual = { id: `execucao:${obraId}:${normalizarChavePlanner(projeto)}`, obraId, obra: atividade.obra || "Sem obra", projeto, nomeTarefa: projeto, codigoProjeto: "", origem: "execucao", somenteLeitura: true, itens: [] };
@@ -151,12 +152,17 @@ function incorporarAtividadesReais(checklists, atividades) {
   };
   for (const atividade of atividades || []) {
     if (!atividade?.id || vinculadas.has(String(atividade.id))) continue;
-    const checklist = localizarProjeto(atividade) || criarProjetoVirtual(atividade), classificacoes = obterClassificacoesAtividade(atividade);
-    if (!classificacoes.length) { itemNaoVinculado(checklist).atividadesVinculadas.push({ ...atividade, minutosRateados: horasAtividade(atividade) * 60 }); continue; }
-    for (const classificacao of classificacoes) {
-      const item = checklist.itens.find((i) => normalizarChavePlanner(i.etapa) === normalizarChavePlanner(classificacao.fase) && normalizarChavePlanner(i.estagio || i.atividade) === normalizarChavePlanner(classificacao.item));
-      const destino = item || itemNaoVinculado(checklist, classificacao.fase || "Atividades não vinculadas");
-      destino.atividadesVinculadas.push({ ...atividade, plannerItemId: destino.id, minutosRateados: classificacao.minutosDedicados });
+    const classificacoes = obterClassificacoesAtividade(atividade);
+    if (!classificacoes.length) { const checklist = localizarProjeto(atividade) || criarProjetoVirtual(atividade); itemNaoVinculado(checklist).atividadesVinculadas.push({ ...atividade, minutosRateados: horasAtividade(atividade) * 60 }); continue; }
+    // Em "Todos", cada disciplina das fases documentais aparece no projeto dela
+    // (Documentos › Link etc.), como na sincronização.
+    for (const grupo of agruparDestinosPlanner(atividade.projeto, classificacoes)) {
+      const checklist = localizarProjeto(atividade, grupo.projeto) || criarProjetoVirtual(atividade, grupo.projeto);
+      for (const classificacao of grupo.classificacoes) {
+        const item = checklist.itens.find((i) => normalizarChavePlanner(i.etapa) === normalizarChavePlanner(classificacao.fase) && normalizarChavePlanner(i.estagio || i.atividade) === normalizarChavePlanner(classificacao.item));
+        const destino = item || itemNaoVinculado(checklist, classificacao.fase || "Atividades não vinculadas");
+        destino.atividadesVinculadas.push({ ...atividade, plannerItemId: destino.id, minutosRateados: classificacao.minutosDedicados });
+      }
     }
   }
   return saida;
@@ -221,7 +227,7 @@ module.exports = async function plannerChecklistHandler(req, res) {
       const migrated = await Promise.all((Array.isArray(rows) ? rows : []).map(migrarChecklist));
       const visiveis = migrated.filter((record) => checklistVisivelParaUsuario(record, user));
       const enriched = await enriquecerRegistrosComObras(visiveis);
-      const metadados = await agregarAtividadesDosItens(enriched.map((item) => item.id));
+      const metadados = await agregarAtividadesDosItens(enriched.map((item) => item.id), new Map(enriched.map((item) => [String(item.id), item.projeto])));
       enriched.forEach((checklist) => (checklist.planner_checklist_itens || []).forEach((item) => Object.assign(item, metadados.get(item.id) || {})));
       let checklists = enriched.map(fromDatabaseRecord);
       const obraIds = new Set([obraId, ...checklists.map((c) => c.obraId)].filter(Boolean).map(String));

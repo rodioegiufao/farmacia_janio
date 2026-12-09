@@ -24,8 +24,8 @@ api.obterProjetosComFaseItem().filter((projeto) => projeto !== "Todos").forEach(
   assert.ok(api.obterFasesDoProjeto(projeto).includes("Fiscalização"));
   assert.deepEqual(api.obterItensDoProjetoFase(projeto, "Fiscalização"), ["ART", "Relatório", "Quadros", "Cabos", "Outros"]);
 });
-assert.deepEqual(api.obterItensDoProjetoFase("Subestação", "Documentos"), ["Memorial", "Relatório", "Viabilidade", "Outros"]);
-assert.deepEqual(api.obterItensDoProjetoFase("Solar", "Documentos"), ["Memorial", "Relatório", "Viabilidade", "Outros"]);
+assert.deepEqual(api.obterItensDoProjetoFase("Subestação", "Documentos"), ["Memorial", "Relatório", "Viabilidade", "Link", "Plotagem", "Assinaturas", "Fiscalização", "Outros"]);
+assert.deepEqual(api.obterItensDoProjetoFase("Solar", "Documentos"), ["Memorial", "Relatório", "Viabilidade", "Link", "Plotagem", "Assinaturas", "Fiscalização", "Outros"]);
 assert.deepEqual(api.obterItensDoProjetoFase("SDAI", "Lançamento"), ["Central de Alarme de Incêndio", "Detector de Fumaça", "Detector de Temperatura", "Detector de Térmicos", "Acionadores", "Sinalizador", "Fonte Auxiliar", "Outros"]);
 assert.deepEqual(api.obterItensDoProjetoFase("Média Tensão", "Circuitos"), ["Dimensionar", "Nomear", "Numerar", "Renumerar", "Diagrama Unifilar Geral", "Outros"]);
 assert.equal(api.obterItensDoProjetoFase("Lógica", "Estudos").filter((item) => item === "ABNT NBR 16264").length, 1);

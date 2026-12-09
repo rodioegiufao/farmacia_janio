@@ -270,6 +270,7 @@ async function inicializar() {
     exportarTodosDados(event.currentTarget);
   });
   document.getElementById("btnExportarDadosMenu")?.addEventListener("click", (event) => { fecharMenuUsuario(); exportarTodosDados(event.currentTarget); });
+  document.getElementById("btnReorganizarPlannerTodos")?.addEventListener("click", (event) => reorganizarPlannerTodos(event.currentTarget));
   window.addEventListener("siteauth:perfil-atualizado", (event) => { if (event.detail) aplicarUsuarioLogado({ ...usuarioAtual, ...event.detail }); });
   userMenuTrigger.addEventListener("click", alternarMenuUsuario);
   document.addEventListener("click", fecharMenuUsuarioAoClicarFora);
@@ -479,6 +480,8 @@ function aplicarUsuarioLogado(user) {
   adminLink.hidden = !adminLogado;
   const btnExportarDadosMenu = document.getElementById("btnExportarDadosMenu");
   if (btnExportarDadosMenu) btnExportarDadosMenu.hidden = !adminLogado;
+  const btnReorganizarPlannerTodos = document.getElementById("btnReorganizarPlannerTodos");
+  if (btnReorganizarPlannerTodos) btnReorganizarPlannerTodos.hidden = !adminLogado;
   usuarioLogado.textContent = user?.nome || "";
   usuarioPerfil.textContent = user?.perfil || "";
   const iniciais = obterIniciais(user?.nome);
@@ -535,6 +538,37 @@ async function exportarTodosDados(botao) {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   } catch (erro) {
     alert(`Não foi possível exportar os dados: ${erro.message}`);
+  } finally {
+    if (botao) { botao.disabled = false; botao.innerHTML = textoOriginal; }
+  }
+}
+
+// Leva os lançamentos antigos de "Todos" (Link, Plotagem, Assinaturas e
+// Fiscalização) ao Planner de cada disciplina, em lotes de 10 atividades.
+async function reorganizarPlannerTodos(botao) {
+  if (!usuarioAtualEhAdmin()) return;
+  if (!confirm('Os lançamentos de Link, Plotagem, Assinaturas e Fiscalização feitos em "Todos" serão levados ao Planner de cada disciplina, na fase Documentos. Nenhuma atividade é alterada; muda só onde ela aparece no Planner. Estágios já concluídos ou com prazo, responsável ou observação continuam onde estão. Continuar?')) return;
+  const textoOriginal = botao?.innerHTML;
+  const total = { processadas: 0, sincronizadas: 0, ignoradas: 0, ambiguas: 0, erros: 0, plannersRemovidos: 0, conclusoesTransferidas: 0, estagiosRemovidos: 0, estagiosMantidos: 0 };
+  if (botao) botao.disabled = true;
+  try {
+    const pedir = (corpo) => fetch(API_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "reorganizarPlannerTodos", ...corpo }) }).then(validarResposta);
+    if (botao) botao.textContent = "Levando as conclusões…";
+    total.conclusoesTransferidas += Number((await pedir({ etapa: "conclusoes" })).conclusoesTransferidas) || 0;
+    let apos = "";
+    for (let lote = 0; lote < 1000; lote += 1) {
+      if (botao) botao.textContent = `Reorganizando… ${total.processadas} atividades`;
+      const r = await pedir({ apos, limite: 10 });
+      Object.keys(total).forEach((chave) => { total[chave] += Number(r[chave]) || 0; });
+      apos = r.ultimoId || apos;
+      if (r.concluido || !r.processadas) break;
+    }
+    await carregarPlanner();
+    const avisos = [total.ambiguas ? `${total.ambiguas} com mais de um Planner possível (abra a atividade e salve de novo para escolher)` : "", total.erros ? `${total.erros} com erro` : "", total.estagiosMantidos ? `${total.estagiosMantidos} estágios antigos com prazo, responsável ou observação continuam em "Todos"` : ""].filter(Boolean).join("; ");
+    const partes = [`${total.sincronizadas} atividades distribuídas`, total.conclusoesTransferidas ? `${total.conclusoesTransferidas} conclusões levadas para Documentos` : "", total.estagiosRemovidos ? `${total.estagiosRemovidos} estágios antigos removidos de "Todos"` : "", total.plannersRemovidos ? `${total.plannersRemovidos} tarefas "Todos" vazias removidas` : ""].filter(Boolean).join(", ");
+    if (plannerEls.status) plannerEls.status.textContent = `Reorganização concluída: ${partes}.${avisos ? ` Atenção: ${avisos}.` : ""}`;
+  } catch (erro) {
+    alert(`Não foi possível concluir a reorganização: ${erro.message}. O que já foi processado continua valendo; clique de novo para continuar.`);
   } finally {
     if (botao) { botao.disabled = false; botao.innerHTML = textoOriginal; }
   }
@@ -3006,9 +3040,19 @@ async function atualizarChecklistPlanner(checklistId) {
 }
 async function confirmarConclusaoPlanner(atividade, sync) {
   if (normalizarTexto(atividade.status) !== "finalizado" || !sync.itens?.length) return;
-  const selecionado = await criarModalPlannerAutomatico("A atividade foi finalizada", `<p>Deseja também concluir no Planner?</p><div class="planner-completion-list">${sync.itens.map((item, i) => `<label class="planner-completion-item"><input type="checkbox" data-concluir-item value="${escapeHtml(item.id)}" ${i < 2 ? "checked" : ""}><span><strong>${escapeHtml(item.fase)}</strong><small>${escapeHtml(item.item)}</small></span></label>`).join("")}</div>`, [{ texto: "Concluir selecionados", valor: "concluir" }, { texto: "Não alterar Planner", valor: "" }]);
+  const selecionado = await criarModalPlannerAutomatico("A atividade foi finalizada", `<p>Deseja também concluir no Planner?</p><div class="planner-completion-list">${sync.itens.map((item, i) => `<label class="planner-completion-item"><input type="checkbox" data-concluir-item value="${escapeHtml(item.id)}" ${i < 2 ? "checked" : ""}><span><strong>${escapeHtml((sync.checklists || []).length > 1 && item.projeto ? `${item.projeto} · ${item.fase}` : item.fase)}</strong><small>${escapeHtml(item.item)}</small></span></label>`).join("")}</div>`, [{ texto: "Concluir selecionados", valor: "concluir" }, { texto: "Não alterar Planner", valor: "" }]);
   if (selecionado.acao !== "concluir" || !selecionado.itemIds.length) return;
-  await fetch(API_PLANNER_URL, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "alterarConclusaoItens", checklistId: sync.checklistId, itemIds: selecionado.itemIds, concluido: true }) }).then(validarResposta);
+  // Uma atividade "Todos" pode ter itens em Planners diferentes: um pedido por Planner.
+  const porChecklist = new Map();
+  selecionado.itemIds.forEach((id) => { const checklistId = sync.itens.find((item) => String(item.id) === String(id))?.checklistId || sync.checklistId; if (!porChecklist.has(checklistId)) porChecklist.set(checklistId, []); porChecklist.get(checklistId).push(id); });
+  for (const [checklistId, itemIds] of porChecklist) await fetch(API_PLANNER_URL, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "alterarConclusaoItens", checklistId, itemIds, concluido: true }) }).then(validarResposta);
+}
+function rotuloItemSincronizado(item, sync) {
+  const variosPlanners = (sync.checklists || []).length > 1;
+  return `${variosPlanners && item.projeto ? `${item.projeto}: ` : ""}${item.fase} → ${item.item}`;
+}
+function idsChecklistsSincronizados(sync) {
+  return [...new Set([sync.checklistId, ...(sync.checklists || []).map((c) => c.checklistId)].filter(Boolean).map(String))];
 }
 async function tratarResultadoPlanner(atividade) {
   const sync = atividade?.plannerSync; if (!sync || sync.status === "ignorado") return;
@@ -3016,10 +3060,11 @@ async function tratarResultadoPlanner(atividade) {
   if (sync.status === "ambigua") return escolherPlannerAmbiguo(atividade, sync);
   if (sync.status !== "sincronizado") return;
   if (sync.precisaConfigurar) await configurarPlannerAutomatico(sync, atividade);
-  else { plannerEls.status.innerHTML = `✓ Planner atualizado: ${escapeHtml(sync.itens?.map((i) => `${i.fase} → ${i.item}`).join(", ") || "atividade vinculada")}. <button type="button" class="link-button" onclick="abrirPlannerPorId('${escapeHtml(sync.checklistId)}')">Abrir Planner</button>`; }
-  await atualizarChecklistPlanner(sync.checklistId);
+  else { plannerEls.status.innerHTML = `✓ Planner atualizado: ${escapeHtml(sync.itens?.map((i) => rotuloItemSincronizado(i, sync)).join(", ") || "atividade vinculada")}. <button type="button" class="link-button" onclick="abrirPlannerPorId('${escapeHtml(sync.checklistId)}')">Abrir Planner</button>`; }
+  const ids = idsChecklistsSincronizados(sync);
+  for (const id of ids) await atualizarChecklistPlanner(id);
   await confirmarConclusaoPlanner(atividade, sync);
-  await atualizarChecklistPlanner(sync.checklistId);
+  for (const id of ids) await atualizarChecklistPlanner(id);
 }
 async function abrirPlannerPorId(checklistId) {
   alternarAba("planner");

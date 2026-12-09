@@ -72,6 +72,9 @@
     },
     "api/obras-admin.js": {
       "maxDuration": 60
+    },
+    "api/atividades.js": {
+      "maxDuration": 60
     }
   }
 }

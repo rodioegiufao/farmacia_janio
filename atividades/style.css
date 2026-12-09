@@ -1584,6 +1584,7 @@ tr:hover td { background: rgba(99, 179, 237, 0.08); }
 .planner-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 20px 22px 10px; }
 .planner-toolbar h2 { margin: 3px 0 8px; color: var(--text-lighter); font-size: clamp(1.35rem, 2.8vw, 1.9rem); }
 .planner-breadcrumb { color: var(--text-light); font-size: .78rem; }
+.planner-toolbar-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
 .planner-view-active { display: inline-flex; gap: 7px; align-items: center; padding-bottom: 7px; border-bottom: 2px solid #7fba00; color: var(--text-lighter); font-size: .84rem; font-weight: 700; }
 .planner-view-switch { display: inline-flex; gap: 3px; padding: 3px; border: 1px solid var(--border-color); border-radius: 8px; background: rgba(148,163,184,.08); }
 .planner-view-switch button, .planner-gantt-toolbar button { padding: 6px 10px; border: 0; border-radius: 6px; color: var(--text-light); background: transparent; box-shadow: none; font-size: .78rem; }
@@ -1678,7 +1679,7 @@ tr:hover td { background: rgba(99, 179, 237, 0.08); }
 [data-theme="light"] .planner-task.done { color: rgba(45,55,72,.58); }
 [data-theme="light"] .planner-detail-group { background: #fff; }
 @media (max-width: 1050px) { .planner-controls { grid-template-columns: repeat(3, minmax(150px, 1fr)); } .planner-search { grid-column: span 2; } }
-@media (max-width: 720px) { .planner-toolbar { align-items: flex-start; flex-direction: column; } .planner-toolbar .primary { width: 100%; } .planner-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); overflow: visible; } .planner-controls label { min-width: 0; } .planner-controls label:first-child { grid-column: 1 / -1; } .planner-bucket-column { flex-basis: 305px; max-height: calc(100vh - 300px); } .planner-detail-card { padding: 18px; } }/* Planejamento individual dos estágios */
+@media (max-width: 720px) { .planner-toolbar { align-items: flex-start; flex-direction: column; } .planner-toolbar-actions { width: 100%; } .planner-toolbar-actions button { flex: 1 1 100%; } .planner-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); overflow: visible; } .planner-controls label { min-width: 0; } .planner-controls label:first-child { grid-column: 1 / -1; } .planner-bucket-column { flex-basis: 305px; max-height: calc(100vh - 300px); } .planner-detail-card { padding: 18px; } }/* Planejamento individual dos estágios */
 .planner-item-modal { position: fixed; inset: 0; z-index: 2300; display: flex; justify-content: flex-end; padding: 18px; background: rgba(0,0,0,.48); font-family: "Segoe UI", system-ui, sans-serif; }
 .planner-item-modal[hidden] { display: none; }
 .planner-item-card { position: relative; width: min(520px, 100%); max-height: calc(100vh - 36px); padding: 26px; overflow-y: auto; border: 1px solid var(--border-color); border-radius: 14px; background: var(--bg-card); color: var(--text-lighter); box-shadow: 0 20px 50px rgba(0,0,0,.35); transform: translate(var(--planner-item-x, 0), var(--planner-item-y, 0)); }

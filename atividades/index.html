@@ -449,7 +449,10 @@
           <h2>Planner de Projetos Elétricos</h2>
           <div class="planner-view-switch" role="group" aria-label="Visualização do Planner"><button type="button" class="active" id="plannerViewQuadro" aria-pressed="true"><i class="fas fa-table-columns" aria-hidden="true"></i> Quadro</button><button type="button" id="plannerViewGantt" aria-pressed="false"><i class="fas fa-chart-gantt" aria-hidden="true"></i> Gantt</button></div>
         </div>
-        <button type="button" class="primary" id="btnNovoChecklistPlanner"><i class="fas fa-plus" aria-hidden="true"></i> Adicionar tarefa</button>
+        <div class="planner-toolbar-actions">
+          <button type="button" class="secondary" id="btnReorganizarPlannerTodos" hidden title="Leva os lançamentos antigos de Link, Plotagem, Assinaturas e Fiscalização feitos em &quot;Todos&quot; para o Planner de cada disciplina, na fase Documentos."><i class="fas fa-shuffle" aria-hidden="true"></i> Reorganizar documentos de "Todos"</button>
+          <button type="button" class="primary" id="btnNovoChecklistPlanner"><i class="fas fa-plus" aria-hidden="true"></i> Adicionar tarefa</button>
+        </div>
       </div>
       <div class="planner-controls" aria-label="Busca, filtros e agrupamento do Planner">
         <label class="planner-search"><span>Buscar</span><input type="search" id="plannerBusca" placeholder="Obra, tarefa, projeto ou estágio" /></label>

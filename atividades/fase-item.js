@@ -168,6 +168,57 @@
       "Fiscalização": ["ART", "Relatório", "Quadros", "Cabos"]
     }
   };
+  // Em "Todos", as fases documentais (Link, Plotagem, Assinaturas e Fiscalização)
+  // são registradas por rapidez em um único lançamento, com as disciplinas como
+  // itens. No Planner cada disciplina vai para o próprio projeto, na fase
+  // "Documentos", com a fase original como item: (Todos; Link; Iluminação) vira
+  // (Elétrico Baixa Tensão; Documentos; Link).
+  const FASE_DOCUMENTOS = "Documentos";
+  const FASES_DOCUMENTAIS_TODOS = Object.freeze(["Link", "Plotagem", "Assinaturas", "Fiscalização"]);
+  const chaveTexto = (valor) => String(valor ?? "").trim().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").toLowerCase();
+  const PROJETO_POR_DISCIPLINA_TODOS = new Map([
+    ["Iluminação", "Elétrico Baixa Tensão"], ["Tomadas", "Elétrico Baixa Tensão"], ["Tomadas de Uso Específico", "Elétrico Baixa Tensão"],
+    ["Tomadas de Uso Geral", "Elétrico Baixa Tensão"], ["HVAC", "Elétrico Baixa Tensão"], ["Climatização e Exaustão", "Elétrico Baixa Tensão"],
+    ["Climatização", "Elétrico Baixa Tensão"], ["Exaustão", "Elétrico Baixa Tensão"], ["Elétrico", "Elétrico Baixa Tensão"],
+    ["Elétrico Baixa Tensão", "Elétrico Baixa Tensão"], ["Iluminação de Emergência", "Elétrico Baixa Tensão"],
+    ["CFTV", "CFTV"], ["Som", "Sonorização"], ["Sonorização", "Sonorização"], ["Lógica", "Lógica"], ["Cabeamento", "Cabeamento"],
+    ["SPDA", "SPDA"], ["SDAI", "SDAI"], ["Automação", "Automação"], ["Alimentadores", "Alimentador"], ["Alimentador", "Alimentador"],
+    ["Subestação", "Subestação"], ["Iluminação Externa", "Iluminação Externa"], ["Telefonia", "Telefonia"], ["Solar", "Solar"],
+    ["Fotovoltaico", "Solar"], ["Média Tensão", "Média Tensão"], ["Mapa Chave/Situação", "Mapa Chave/Situação"]
+  ].map(([disciplina, projeto]) => [chaveTexto(disciplina), projeto]));
+  // Os projetos de destino passam a ter as fases documentais como itens de
+  // "Documentos", para que o lançamento direto e o Planner usem o mesmo nome.
+  new Set(PROJETO_POR_DISCIPLINA_TODOS.values()).forEach((projeto) => {
+    const fases = taxonomiaPorProjeto[projeto];
+    if (fases) fases[FASE_DOCUMENTOS] = [...new Set([...(fases[FASE_DOCUMENTOS] || []), ...FASES_DOCUMENTAIS_TODOS])];
+  });
+  const ehProjetoTodos = (projeto) => chaveTexto(projeto) === "todos";
+  const projetoDaDisciplinaTodos = (disciplina) => PROJETO_POR_DISCIPLINA_TODOS.get(chaveTexto(disciplina)) || "";
+  function destinoPlannerDaClassificacao(projeto, fase, item) {
+    const faseCanonica = FASES_DOCUMENTAIS_TODOS.find((nome) => chaveTexto(nome) === chaveTexto(fase));
+    const destino = ehProjetoTodos(projeto) && faseCanonica ? projetoDaDisciplinaTodos(item) : "";
+    return destino
+      ? { projeto: destino, fase: FASE_DOCUMENTOS, item: faseCanonica, redirecionado: true }
+      : { projeto: String(projeto ?? ""), fase: String(fase ?? ""), item: String(item ?? ""), redirecionado: false };
+  }
+  // Agrupa as classificações de uma atividade pelo projeto em que devem aparecer
+  // no Planner. (Todos; Link; Iluminação, Tomadas) gera um único item
+  // Documentos › Link no Elétrico Baixa Tensão, com a soma dos minutos.
+  function agruparDestinosPlanner(projeto, classificacoes = []) {
+    const grupos = new Map();
+    for (const c of classificacoes || []) {
+      const destino = destinoPlannerDaClassificacao(projeto, c.fase, c.item);
+      const chaveGrupo = chaveTexto(destino.projeto);
+      if (!grupos.has(chaveGrupo)) grupos.set(chaveGrupo, { projeto: destino.projeto, redirecionado: destino.redirecionado, classificacoes: new Map() });
+      const grupo = grupos.get(chaveGrupo);
+      const chaveItem = `${chaveTexto(destino.fase)}::${chaveTexto(destino.item)}`;
+      const atual = grupo.classificacoes.get(chaveItem) || { fase: destino.fase, item: destino.item, minutosDedicados: 0, origens: [] };
+      atual.minutosDedicados += Number(c.minutosDedicados) || 0;
+      atual.origens.push({ fase: c.fase, item: c.item });
+      grupo.classificacoes.set(chaveItem, atual);
+    }
+    return [...grupos.values()].map((grupo) => ({ ...grupo, classificacoes: [...grupo.classificacoes.values()] }));
+  }
   const projetosComFaseItem = Object.freeze(Object.keys(taxonomiaPorProjeto));
   const obterProjetosComFaseItem = () => [...projetosComFaseItem];
   const projetoExigeFaseItem = (projeto) => Object.prototype.hasOwnProperty.call(taxonomiaPorProjeto, String(projeto || ""));
@@ -204,5 +255,5 @@
     if (!projetoExigeFaseItem(projeto)) return [];
     return Object.keys(taxonomiaPorProjeto[projeto]).map((fase) => ({ etapa: fase, estagios: obterItensDoProjetoFase(projeto, fase).filter((item) => item !== "Outros") }));
   }
-  return { taxonomiaPorProjeto, projetosComFaseItem, obterProjetosComFaseItem, obterFasesDoProjeto, obterItensDoProjetoFase, projetoExigeFaseItem, valorFinal, valorFinalMultiplos, separarItens, prepararEdicao, taxonomiaPlannerCompleta };
+  return { FASE_DOCUMENTOS, FASES_DOCUMENTAIS_TODOS, ehProjetoTodos, projetoDaDisciplinaTodos, destinoPlannerDaClassificacao, agruparDestinosPlanner, taxonomiaPorProjeto, projetosComFaseItem, obterProjetosComFaseItem, obterFasesDoProjeto, obterItensDoProjetoFase, projetoExigeFaseItem, valorFinal, valorFinalMultiplos, separarItens, prepararEdicao, taxonomiaPlannerCompleta };
 });

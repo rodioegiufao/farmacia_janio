@@ -172,9 +172,18 @@ function validarClassificacoes(body) {
   if (classificacoes.length !== body.classificacoes.length) throw Object.assign(new Error("Toda classificação deve informar Fase e Item."), { statusCode: 422 });
   if (new Set(classificacoes.map((c) => c.chave)).size !== classificacoes.length) throw Object.assign(new Error("A mesma classificação não pode ser repetida."), { statusCode: 422 });
   const total = duracaoAtividadeMinutos(body);
+  // Atividade em aberto (sem data e horário de término): registra Fases e Itens agora;
+  // o rateio do tempo passa a ser exigido quando o término for informado.
+  const emAberto = !String(body.dataTermino || "").trim() && !String(body.horaTermino || "").trim();
+  if (total === 0 && emAberto) {
+    classificacoes.forEach((classificacao) => { classificacao.minutosDedicados = 0; });
+    return classificacoes;
+  }
+  if (total === 0) throw Object.assign(new Error("Informe a data e o horário de término (posteriores ao início), ou deixe os dois em branco para registrar a atividade em aberto."), { statusCode: 422 });
   if (classificacoes.length === 1) classificacoes[0].minutosDedicados = total;
   const rateio = validarRateio(classificacoes, total);
-  if (!rateio.valido) throw Object.assign(new Error(`O rateio (${rateio.distribuido} min) deve ser igual à duração (${total} min).`), { statusCode: 422 });
+  const hhmm = (minutos) => `${String(Math.floor(Math.abs(minutos) / 60)).padStart(2, "0")}:${String(Math.abs(minutos) % 60).padStart(2, "0")}`;
+  if (!rateio.valido) throw Object.assign(new Error(`O tempo distribuído entre os itens (${hhmm(rateio.distribuido)}) deve ser igual à duração da atividade (${hhmm(total)}). Use "Dividir igualmente" no Rateio do tempo.`), { statusCode: 422 });
   return classificacoes;
 }
 async function substituirClassificacoes(atividadeId, classificacoes) {

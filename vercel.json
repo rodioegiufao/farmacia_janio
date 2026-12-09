@@ -66,6 +66,9 @@
     },
     "api/gerar-memorial-word.js": {
       "includeFiles": "memorial/template/**"
+    },
+    "api/exportar-dados.js": {
+      "maxDuration": 60
     }
   }
 }

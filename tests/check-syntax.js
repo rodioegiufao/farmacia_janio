@@ -9,6 +9,7 @@ const arquivos = [
   "atividades/conclusao-relatorio.js",
   "atividades/planner-gantt-relatorio.js",
   "api/obras-admin.js",
+  "api/exportar-dados.js",
   "api/_obra-ficha.js",
   "atividades/dashboard-classificacao.js",
   "atividades/atividades-api.js",

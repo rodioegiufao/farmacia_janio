@@ -14,9 +14,10 @@
     if (lista.length === 1) estado.get(lista[0].chave).minutosDedicados = regra.classificacoes[0].minutosDedicados;
     const r = regra, card = $("rateioTempo"); card.hidden = !C.deveMostrarRateio({ exigeClassificacao: exige, classificacoes: lista, duracaoMinutos: total });
     $("rateioDuracao").textContent = hhmm(total); $("rateioDistribuido").textContent = hhmm(r.distribuido); $("rateioRestante").textContent = `${r.restante < 0 ? "−" : ""}${hhmm(r.restante)}`;
-    $("rateioMensagem").textContent = !total ? "Informe o intervalo da atividade." : r.restante > 0 ? `Faltam ${hhmm(r.restante)} para distribuir.` : r.restante < 0 ? `Rateio excede a duração da atividade em ${hhmm(-r.restante)}.` : "Distribuição concluída.";
+    $("rateioMensagem").textContent = !total ? (!$("dataTermino").value && !$("horaTermino").value ? "Atividade em aberto: o tempo será distribuído quando o término for informado." : "Informe um término posterior ao início.") : r.restante > 0 ? `Faltam ${hhmm(r.restante)} para distribuir.` : r.restante < 0 ? `Rateio excede a duração da atividade em ${hhmm(-r.restante)}.` : "Distribuição concluída.";
     $("projeto").setCustomValidity(exige && !lista.length ? "Selecione pelo menos uma Fase e um Item para este Projeto." : "");
-    $("btnSalvar").disabled = exige && lista.length > 1 && !r.valido;
+    const emAberto = !total && !$("dataTermino").value && !$("horaTermino").value;
+    $("btnSalvar").disabled = exige && lista.length > 1 && !r.valido && !emAberto;
     renderRateio();
   }
   function renderRateio() {

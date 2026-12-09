@@ -33,6 +33,10 @@
               <i class="fa-solid fa-user-shield" aria-hidden="true"></i>
               Administração
             </a>
+            <button type="button" class="user-menu-item" id="btnExportarDadosMenu" role="menuitem" hidden>
+              <i class="fa-solid fa-file-csv" aria-hidden="true"></i>
+              Exportar dados (CSV)
+            </button>
             <button type="button" class="user-menu-item" id="btnPerfil" role="menuitem">
               <i class="fa-solid fa-user-pen" aria-hidden="true"></i>
               Perfil
@@ -321,6 +325,7 @@
           <div class="report-menu-options" id="relatoriosOpcoes" hidden>
             <button type="button" id="btnGerarRelatorioWord">Relatório de acompanhamento</button>
             <button type="button" id="btnAbrirRelatorioObra">Relatório de entrega da obra</button>
+            <button type="button" id="btnExportarDados" title="Baixa um arquivo .zip com um CSV para cada tabela: atividades, calendário, Planner, semanas, obras e entregas.">Exportar todos os dados (CSV)</button>
           </div>
         </div>
       </div>
@@ -362,7 +367,7 @@
       </div>
 
       <div class="dashboard" aria-label="Indicadores gerais da equipe">
-        <article class="card"><span>Total</span><strong id="totalAtividades">0</strong></article>
+        <article class="card" title="Atividades consolidadas: registros da mesma obra, projeto e etapa contam uma vez, mesmo com mais de um colaborador."><span>Frentes de trabalho</span><strong id="totalAtividades">0</strong></article>
         <article class="card"><span>Em progresso</span><strong id="totalProgresso">0</strong></article>
         <article class="card"><span>Finalizadas</span><strong id="totalFinalizado">0</strong></article>
         <article class="card"><span>Atrasadas</span><strong id="totalAtrasado">0</strong></article>
@@ -463,7 +468,7 @@
       <div class="planner-modal-card" role="dialog" aria-modal="true" aria-labelledby="plannerModalTitle">
         <button type="button" class="planner-modal-close" id="btnFecharPlannerModal" aria-label="Fechar formulário">&times;</button>
         <h2 id="plannerModalTitle">Nova tarefa</h2>
-        <p>Selecione Projeto + Tipo para gerar automaticamente a lista de verificação da aba Descricionado.</p>
+        <p>Selecione Projeto + Tipo para gerar automaticamente a lista de verificação (Fases e Itens) da tarefa.</p>
         <form id="plannerForm" class="form-grid planner-form">
           <input type="hidden" id="plannerId" />
           <input type="hidden" id="plannerObraId" />
@@ -590,7 +595,7 @@
           <label>
             Atividade
             <input type="text" id="tituloAtividadeSemanal" placeholder="Ex.: Revisão dos projetos elétricos" required />
-          </label>]
+          </label>
           <label>Obra/Projeto vinculado <span class="optional">(opcional)</span><input type="text" id="semanaObra" list="obrasCadastradas" autocomplete="off" placeholder="Nome ou código da obra" /><small id="semanaObraIdentificacao">Sem obra vinculada.</small></label>
           <label>
             Prioridade
@@ -642,10 +647,10 @@
         <div class="delivery-report-grid">
           <label class="span-2">Obra<select id="relatorioObraSelect" required><option value="">Selecione uma obra</option></select></label>
           <label>Data da entrega<input type="date" id="relatorioObraData" required></label>
-          <fieldset><legend>Tipo da emissão</legend><label><input type="radio" name="relatorioObraTipo" value="entrega_inicial" checked> Entrega inicial</label><label><input type="radio" name="relatorioObraTipo" value="revisao"> Revisão</label></fieldset>
+          <fieldset class="delivery-type-field"><legend>Tipo da emissão</legend><div class="delivery-type-options"><label><input type="radio" name="relatorioObraTipo" value="entrega_inicial" checked> Entrega inicial</label><label><input type="radio" name="relatorioObraTipo" value="revisao"> Revisão</label></div></fieldset>
           <label>Revisão geral<input type="text" id="relatorioObraRevisao" value="REV00" required></label>
           <section class="delivery-period span-2" aria-labelledby="relatorioPeriodoTitulo"><div class="delivery-report-section-title"><h3 id="relatorioPeriodoTitulo">Período desta entrega</h3><button type="button" class="secondary" id="btnPeriodoCompleto">Usar período completo</button></div><div class="delivery-period-fields"><label>Início<input type="date" id="relatorioObraPeriodoInicio" required></label><label>Fim<input type="date" id="relatorioObraPeriodoFim" required></label><button type="button" class="secondary" id="btnAtualizarPeriodo">Atualizar análise</button></div><small id="relatorioObraPeriodoHistorico">Histórico completo da obra: —</small></section>
-          <label class="span-2">Link do processo / documentação<input type="url" id="relatorioObraLink" pattern="https?://.*" placeholder="https://..." required></label>
+          <label class="span-2">Link do processo / documentação <span class="campo-obrigatorio">(obrigatório)</span><input type="url" id="relatorioObraLink" pattern="https?://.*" placeholder="https://..." required title="Informe o link do processo ou da pasta da documentação (começando com http:// ou https://)."></label>
           <label class="span-2">Observações gerais<textarea id="relatorioObraObservacoes" rows="3"></textarea></label>
         </div>
         <nav class="delivery-report-tabs" id="relatorioObraTabs" hidden><button type="button" data-tab="resumo" class="active">Resumo</button><button type="button" data-tab="disciplinas">Disciplinas</button><button type="button" data-tab="atividades">Atividades</button><button type="button" data-tab="pendencias">Pendências</button><button type="button" data-tab="historico">Histórico</button></nav>
@@ -659,6 +664,8 @@
       </form>
     </section>
   </div>
+  <script>window.SITE_AUTH_OPCOES = { somentePerfil: true };</script>
+  <script src="/js/auth-guard.js"></script>
   <script src="/atividades/fase-item.js"></script>
   <script src="/atividades/classificacoes.js"></script>
   <script src="/atividades/atividade-continuacao.js"></script>

@@ -22,6 +22,12 @@ const plannerResponsaveis = ["Geovanna", "Bruno", "Rodrigo", "Hellen", "Rian"];
 const plannerBuckets = [...new Set([...(globalThis.PROJETOS_PLANNER || []).map((projeto) => projeto.bucket), "Outros"])];
 const plannerProjetosDisponiveis = obterProjetosComFaseItem();
 const plannerTiposDisponiveis = [...(globalThis.TIPOS_EDIFICACAO_PLANNER || [])];
+const coresStatus = {
+  "Atrasado": "#f56565",
+  "Em progresso": "#4299e1",
+  "Pausado": "#9f7aea",
+  "Finalizado": "#48bb78"
+};
 const coresPrioridade = {
   P0: "#48bb78",
   P1: "#ecc94b",
@@ -256,6 +262,15 @@ inicializar();
 
 async function inicializar() {
   btnLogout.addEventListener("click", sair);
+  document.getElementById("btnPerfil")?.addEventListener("click", abrirPerfil);
+  document.getElementById("btnExportarDados")?.addEventListener("click", (event) => {
+    const menuRelatorios = document.getElementById("relatoriosOpcoes");
+    if (menuRelatorios) menuRelatorios.hidden = true;
+    document.getElementById("btnRelatorios")?.setAttribute("aria-expanded", "false");
+    exportarTodosDados(event.currentTarget);
+  });
+  document.getElementById("btnExportarDadosMenu")?.addEventListener("click", (event) => { fecharMenuUsuario(); exportarTodosDados(event.currentTarget); });
+  window.addEventListener("siteauth:perfil-atualizado", (event) => { if (event.detail) aplicarUsuarioLogado({ ...usuarioAtual, ...event.detail }); });
   userMenuTrigger.addEventListener("click", alternarMenuUsuario);
   document.addEventListener("click", fecharMenuUsuarioAoClicarFora);
   document.addEventListener("keydown", fecharMenuUsuarioComTeclado);
@@ -462,6 +477,8 @@ function aplicarUsuarioLogado(user) {
   appContent.hidden = !user;
   userMenu.hidden = !user;
   adminLink.hidden = !adminLogado;
+  const btnExportarDadosMenu = document.getElementById("btnExportarDadosMenu");
+  if (btnExportarDadosMenu) btnExportarDadosMenu.hidden = !adminLogado;
   usuarioLogado.textContent = user?.nome || "";
   usuarioPerfil.textContent = user?.perfil || "";
   const iniciais = obterIniciais(user?.nome);
@@ -494,6 +511,42 @@ function alternarMenuUsuario(event) {
   const abrir = userMenuPanel.hidden;
   userMenuPanel.hidden = !abrir;
   userMenuTrigger.setAttribute("aria-expanded", String(abrir));
+}
+
+// Administradores: baixa um .zip com um CSV por tabela (gerado em /api/exportar-dados).
+async function exportarTodosDados(botao) {
+  if (!usuarioAtualEhAdmin()) return;
+  const textoOriginal = botao?.innerHTML;
+  if (botao) { botao.disabled = true; botao.textContent = "Gerando arquivo..."; }
+  try {
+    const resposta = await fetch("/api/exportar-dados", { credentials: "same-origin" });
+    if (!resposta.ok) {
+      const erro = await resposta.json().catch(() => ({}));
+      throw new Error(erro.error || `Erro HTTP ${resposta.status}`);
+    }
+    const nome = (resposta.headers.get("Content-Disposition") || "").match(/filename="([^"]+)"/)?.[1] || "dados-atividades.zip";
+    const url = URL.createObjectURL(await resposta.blob());
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = nome;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch (erro) {
+    alert(`Não foi possível exportar os dados: ${erro.message}`);
+  } finally {
+    if (botao) { botao.disabled = false; botao.innerHTML = textoOriginal; }
+  }
+}
+
+function abrirPerfil() {
+  fecharMenuUsuario();
+  if (!window.SiteAuth?.openProfileModal) {
+    alert("Não foi possível abrir o perfil. Recarregue a página e tente novamente.");
+    return;
+  }
+  window.SiteAuth.openProfileModal(usuarioAtual);
 }
 
 function fecharMenuUsuario() {
@@ -813,7 +866,7 @@ async function salvarAtividade(event) {
     preencherColaboradoresPermitidos();
     sincronizarPlannerEmSegundoPlano(JSON.parse(JSON.stringify(atividadeSalva)));
   } catch (erro) {
-    alert(`Não foi possível salvar no Supabase: ${erro.message}`);
+    alert(`Não foi possível salvar a atividade: ${erro.message}`);
   } finally {
     setFormDisabled(false);
     preencherColaboradoresPermitidos();
@@ -894,7 +947,7 @@ function renderizarTabela() {
   if (atividadesPaginacao) atividadesPaginacao.innerHTML = "";
   
   if (carregando) {
-    tabela.innerHTML = `<tr><td colspan="7" class="empty">Carregando atividades do Supabase...</td></tr>`;
+    tabela.innerHTML = `<tr><td colspan="7" class="empty">Carregando atividades...</td></tr>`;
     renderizarAtividadesRecentes();
     atualizarDashboard();
     return;
@@ -1111,7 +1164,7 @@ function repetirUltimaAtividade() {
 }
 
 async function excluirAtividade(id) {
-  const confirmar = confirm("Deseja excluir esta atividade do Supabase?");
+  const confirmar = confirm("Deseja excluir esta atividade? Esta ação não pode ser desfeita.");
   if (!confirmar) return;
 
   try {
@@ -1122,7 +1175,7 @@ async function excluirAtividade(id) {
     renderizarTabela();
     renderizarCalendario();
   } catch (erro) {
-    alert(`Não foi possível excluir no Supabase: ${erro.message}`);
+    alert(`Não foi possível excluir a atividade: ${erro.message}`);
   }
 }
 
@@ -1146,7 +1199,7 @@ function resetarFormularioAtividade({ preservarTrabalho = "" } = {}) {
 }
 
 async function limparTodosRegistros() {
-  const confirmar = confirm("Deseja apagar todos os registros salvos no Supabase?");
+  const confirmar = confirm("Deseja apagar TODOS os registros de atividades de todos os colaboradores? Esta ação não pode ser desfeita.");
   if (!confirmar) return;
 
   try {
@@ -1157,7 +1210,7 @@ async function limparTodosRegistros() {
     renderizarTabela();
     renderizarCalendario();
   } catch (erro) {
-    alert(`Não foi possível limpar os registros no Supabase: ${erro.message}`);
+    alert(`Não foi possível limpar os registros: ${erro.message}`);
   }
 }
 // Carrega as atividades semanais em uma lista independente da aba Atividade.
@@ -1170,7 +1223,7 @@ async function carregarAtividadesSemanais() {
     definirSemanaVisivelInicial();
     renderizarDashboardSemanal();
   } catch (erro) {
-    alert(`Não foi possível carregar as atividades semanais do Supabase: ${erro.message}`);
+    alert(`Não foi possível carregar as atividades semanais: ${erro.message}`);
     atividadesSemanais = [];
     preencherFiltroSemanas();
     renderizarDashboardSemanal();
@@ -1214,7 +1267,7 @@ async function salvarAtividadeSemanal(event) {
     renderizarDashboardSemanal();
     renderizarTabelaSemanal();
   } catch (erro) {
-    alert(`Não foi possível salvar a atividade semanal no Supabase: ${erro.message}`);
+    alert(`Não foi possível salvar a atividade semanal: ${erro.message}`);
   } finally {
     setFormSemanalDisabled(false);
   }
@@ -1249,7 +1302,7 @@ function renderizarDashboardSemanal() {
 
   dashboardAtividadesSemanais.innerHTML = [
     criarMetricCard("Semanas cadastradas", semanas.length, "Total de ciclos planejados", "fa-layer-group"),
-    criarMetricCard("Atividades cadastradas", atividadesSemanais.length, "Registros semanais no Supabase", "fa-list-check"),
+    criarMetricCard("Atividades cadastradas", atividadesSemanais.length, "Registros semanais salvos", "fa-list-check"),
     criarMetricCard("Semana selecionada", atividadesSemanaSelecionada, semanaSelecionada || "Todas as semanas", "fa-calendar-day"),
     criarMetricCard("Última atualização", ultimaAtualizacao, "Movimentação mais recente", "fa-clock")
   ].join("");
@@ -1277,7 +1330,7 @@ function renderizarTabelaSemanal() {
 
   if (carregandoSemanais) {
     atualizarControlesCarrosselSemanal(0);
-    tabelaSemanal.innerHTML = '<p class="empty weekly-empty-state">Carregando atividades semanais do Supabase...</p>';
+    tabelaSemanal.innerHTML = '<p class="empty weekly-empty-state">Carregando atividades semanais...</p>';
     return;
   }
 
@@ -1478,7 +1531,7 @@ async function excluirAtividadeSemanal(id) {
     alert("Apenas administradores podem excluir atividades semanais.");
     return;
   }
-  const confirmar = confirm("Deseja excluir esta atividade semanal do Supabase?");
+  const confirmar = confirm("Deseja excluir esta atividade semanal? Esta ação não pode ser desfeita.");
   if (!confirmar) return;
 
   try {
@@ -1488,7 +1541,7 @@ async function excluirAtividadeSemanal(id) {
     renderizarDashboardSemanal();
     renderizarTabelaSemanal();
   } catch (erro) {
-    alert(`Não foi possível excluir a atividade semanal no Supabase: ${erro.message}`);
+    alert(`Não foi possível excluir a atividade semanal: ${erro.message}`);
   }
 }
 
@@ -1566,14 +1619,19 @@ function obterAtividadesCalendario(dias) {
 
 function renderizarCalendario() {
   if (!calendarioGrade || !calendarioResumo) return;
-  const dias = obterDiasSemanaCalendario();
-  const lista = obterAtividadesCalendario(dias);
+  const semana = obterDiasSemanaCalendario();
+  const lista = obterAtividadesCalendario(semana);
+  // Sábado e domingo só aparecem quando há atividade neles: a grade cabe na tela e não abre num domingo vazio.
+  const dias = semana.filter((dia) => {
+    const fimDeSemana = dia.getDay() === 0 || dia.getDay() === 6;
+    return !fimDeSemana || lista.some((atividade) => atividadeCruzaDia(atividade, obterDataIsoLocal(dia)));
+  });
   const horas = obterHorasCalendario(dias, lista);
   const totalHoras = calcularHorasTrabalhadas(lista);
   const colaboradoresAtivos = new Set(lista.map((atividade) => atividade.colaborador).filter(Boolean)).size;
 
   calendarioResumo.innerHTML = [
-    criarMetricCard("Atividades na semana", lista.length, `${formatarData(obterDataIsoLocal(dias[0]))} a ${formatarData(obterDataIsoLocal(dias[6]))}`, "fa-list-check"),
+    criarMetricCard("Atividades na semana", lista.length, `${formatarData(obterDataIsoLocal(semana[0]))} a ${formatarData(obterDataIsoLocal(semana[6]))}`, "fa-list-check"),
     criarMetricCard("Colaboradores ativos", colaboradoresAtivos, "Com registros no calendário", "fa-users"),
     criarMetricCard("Horas registradas", formatarHoras(totalHoras), "Soma dos intervalos lançados", "fa-clock"),
     criarMetricCard("Faixa exibida", formatarFaixaHorasCalendario(horas), "Somente horários com trabalho", "fa-business-time")
@@ -1583,6 +1641,7 @@ function renderizarCalendario() {
     calendarioLegenda.innerHTML = statusLista.map((status) => `<span><i class="calendar-legend-dot ${classeStatus(status)}"></i>${escapeHtml(status)}</span>`).join("");
   }
 
+  calendarioGrade.style.setProperty("--calendar-days", String(dias.length));
   calendarioGrade.innerHTML = `
     <div class="calendar-corner">Hora</div>
     ${dias.map((dia) => `<div class="calendar-day-header"><strong>${escapeHtml(formatarDiaSemana(dia))}</strong><span>${formatarData(obterDataIsoLocal(dia))}</span></div>`).join("")}
@@ -1617,7 +1676,25 @@ function formatarDiaSemana(data) {
 function criarCelulaCalendario(dia, hora, lista) {
   const dataIso = obterDataIsoLocal(dia);
   const itens = lista.filter((atividade) => atividadeOcupaHora(atividade, dataIso, hora));
-  return `<div class="calendar-cell">${itens.map(criarEventoCalendario).join("")}</div>`;
+  // O card completo aparece só na primeira hora ocupada no dia; nas seguintes, uma faixa indica a continuação.
+  return `<div class="calendar-cell">${itens.map((atividade) => (
+    hora > 0 && atividadeOcupaHora(atividade, dataIso, hora - 1)
+      ? criarContinuacaoCalendario(atividade)
+      : criarEventoCalendario(atividade)
+  )).join("")}</div>`;
+}
+
+function criarContinuacaoCalendario(atividade) {
+  const nome = String(atividade.colaborador || "Sem colaborador").split(/\s+/)[0];
+  return `<div class="calendar-event-continua ${classeStatus(atividade.status)}" title="${escapeHtml(obterTituloEventoCalendario(atividade))}"><span>${escapeHtml(nome)} · continua</span></div>`;
+}
+
+function formatarIntervaloEventoCalendario(atividade) {
+  const hora = (valor) => (valor ? String(valor).slice(0, 5) : "");
+  if (atividade.dataInicio && (!atividade.dataTermino || atividade.dataTermino === atividade.dataInicio)) {
+    return `${hora(atividade.horaInicio) || "—"} → ${hora(atividade.horaTermino) || "em aberto"}`;
+  }
+  return `${formatarDataHora(atividade.dataInicio, atividade.horaInicio)} → ${atividade.dataTermino ? formatarDataHora(atividade.dataTermino, atividade.horaTermino) : "em aberto"}`;
 }
 
 function atividadeOcupaHora(atividade, dataIso, hora) {
@@ -1634,7 +1711,7 @@ function criarEventoCalendario(atividade) {
     <article class="calendar-event ${classeStatus(atividade.status)}" title="${escapeHtml(obterTituloEventoCalendario(atividade))}">
       <strong>${escapeHtml(atividade.colaborador || "Sem colaborador")}</strong>
       <span>${escapeHtml(atividade.trabalhos || atividade.projeto || "Atividade")}</span>
-      <small>${escapeHtml(formatarDataHora(atividade.dataInicio, atividade.horaInicio))} → ${escapeHtml(formatarDataHora(atividade.dataTermino, atividade.horaTermino))}</small>
+      <small>${escapeHtml(formatarIntervaloEventoCalendario(atividade))}</small>
     </article>
   `;
 }
@@ -1893,7 +1970,7 @@ function renderizarGraficosFaseItemDashboard(registros) {
   renderizarGraficoClassificacaoDashboard("Item", itens, (categoria) => obterLabelItemDashboard(categoria, multiplosProjetos));
 }
 
-function quebrarRotuloGrafico(texto, limite = 34) {
+function quebrarRotuloGrafico(texto, limite = 34, maxLinhas = Infinity) {
   const palavras = String(texto || "").replace(/\s*→\s*/g, " → ").split(/\s+/).filter(Boolean);
   const linhas = [];
   let linha = "";
@@ -1907,7 +1984,21 @@ function quebrarRotuloGrafico(texto, limite = 34) {
     }
   });
   if (linha) linhas.push(linha);
-  return linhas.length ? linhas : [""];
+  // Palavras maiores que o limite também são cortadas, para o eixo não estourar a área do gráfico.
+  const ajustadas = linhas.map((item) => item.length > limite ? `${item.slice(0, Math.max(1, limite - 1))}…` : item);
+  if (ajustadas.length > maxLinhas) {
+    const visiveis = ajustadas.slice(0, maxLinhas);
+    const ultima = visiveis[maxLinhas - 1];
+    visiveis[maxLinhas - 1] = `${ultima.slice(0, Math.max(1, limite - 1)).replace(/[\s→—-]+$/, "")}…`;
+    return visiveis;
+  }
+  return ajustadas.length ? ajustadas : [""];
+}
+
+function obterLimiteRotuloGrafico(largura) {
+  if (largura < 420) return 16;
+  if (largura < 600) return 22;
+  return 30;
 }
 
 const pluginValorFimBarra = {
@@ -1938,11 +2029,12 @@ function criarOuAtualizarGraficoClassificacao(canvasId, categorias, labelsComple
   const corTexto = estilos.getPropertyValue("--text-light").trim() || "#e2e8f0";
   const corGrade = estilos.getPropertyValue("--border-color").trim() || "#334155";
   const corBarra = estilos.getPropertyValue("--accent-blue").trim() || estilos.getPropertyValue("--accent-light").trim() || "#4299e1";
-  const limiteRotulo = container.clientWidth < 600 ? 24 : 34;
+  const limiteRotulo = obterLimiteRotuloGrafico(container.clientWidth);
+  const fonteRotulo = container.clientWidth < 420 ? 11 : 13;
   dashboardCharts[canvasId] = new Chart(canvas, {
     type: "bar",
     data: {
-      labels: labelsCompletos.map((label) => quebrarRotuloGrafico(label, limiteRotulo)),
+      labels: labelsCompletos.map((label) => quebrarRotuloGrafico(label, limiteRotulo, 3)),
       datasets: [{ label: "Horas", data: valores, backgroundColor: corBarra, borderColor: corBarra, borderWidth: 1, borderRadius: 5, barPercentage: .72 }]
     },
     plugins: [pluginValorFimBarra],
@@ -1972,7 +2064,7 @@ function criarOuAtualizarGraficoClassificacao(canvasId, categorias, labelsComple
           ticks: { color: corTexto, callback: (valor) => `${Number(valor).toLocaleString("pt-BR")}h` },
           grid: { color: corGrade }
         },
-        y: { ticks: { color: corTexto, autoSkip: false, font: { size: 13 } }, grid: { display: false } }
+        y: { ticks: { color: corTexto, autoSkip: false, font: { size: fonteRotulo } }, grid: { display: false } }
       }
     }
   });
@@ -2033,22 +2125,28 @@ function criarOuAtualizarGrafico(canvasId, tipo, labels, valores, label, horizon
   const corTexto = getComputedStyle(document.documentElement).getPropertyValue("--text-light").trim() || "#e2e8f0";
   const corGrade = getComputedStyle(document.documentElement).getPropertyValue("--border-color").trim() || "#334155";
 
+  const larguraGrafico = canvas.parentElement?.clientWidth || canvas.clientWidth || 600;
+  const limiteRotulo = obterLimiteRotuloGrafico(larguraGrafico);
+  const rotulosEixo = horizontal ? labels.map((item) => quebrarRotuloGrafico(item, limiteRotulo, 2)) : labels;
+  const tituloTooltip = (itens) => String(labels[itens[0]?.dataIndex] ?? "");
+
   dashboardCharts[canvasId] = new Chart(canvas, {
     type: tipo,
-    data: { labels, datasets: [{ label, data: valores, backgroundColor: obterCoresGrafico(labels), borderColor: "#63b3ed", tension: 0.3 }] },
+    data: { labels: rotulosEixo, datasets: [{ label, data: valores, backgroundColor: obterCoresGrafico(labels), borderColor: tipo === "doughnut" ? "transparent" : "#63b3ed", tension: 0.3 }] },
     options: {
       ...opcoesExtras,
       responsive: true,
       maintainAspectRatio: false,
       plugins: {
-        legend: { display: tipo === "doughnut", labels: { color: corTexto, font: { size: 15 } } },
+        legend: { display: tipo === "doughnut", labels: { color: corTexto, font: { size: larguraGrafico < 420 ? 12 : 15 } } },
+        tooltip: { callbacks: { title: tituloTooltip } },
         ...(opcoesExtras.plugins || {})
       },
       indexAxis: horizontal ? "y" : "x",
       animation: false,
       scales: tipo === "doughnut" ? {} : {
         x: { beginAtZero: horizontal, ticks: { color: corTexto, precision: 0, font: { size: 14 } }, grid: { color: corGrade } },
-        y: { beginAtZero: !horizontal, ticks: { color: corTexto, precision: 0, font: { size: 14 } }, grid: { color: corGrade } }
+        y: { beginAtZero: !horizontal, ticks: { color: corTexto, precision: 0, autoSkip: !horizontal, font: { size: larguraGrafico < 420 ? 11 : 14 } }, grid: { color: corGrade } }
       }
     }
   });
@@ -2451,7 +2549,7 @@ function exportarCSV() {
   ]);
 
   const csv = [cabecalho, ...linhas]
-    .map((linha) => linha.map((valor) => `"${String(valor || "").replaceAll('"', '""')}"`).join(";"))
+    .map((linha) => linha.map((valor) => `"${String(valor ?? "").replaceAll('"', '""')}"`).join(";"))
     .join("\n");
 
   const blob = new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8;" });
@@ -2471,7 +2569,7 @@ async function carregarAtividades() {
     atualizarOpcoesDashboard();
     renderizarCalendario();
   } catch (erro) {
-    alert(`Não foi possível carregar as atividades do Supabase: ${erro.message}`);
+    alert(`Não foi possível carregar as atividades: ${erro.message}`);
     atividades = [];
   } finally {
     carregando = false;
@@ -2498,7 +2596,7 @@ function setFormDisabled(disabled) {
 }
 
 function escapeHtml(valor) {
-  return String(valor || "").replace(/[&<>'"]/g, (caractere) => ({
+  return String(valor ?? "").replace(/[&<>'"]/g, (caractere) => ({
     "&": "&amp;",
     "<": "&lt;",
     ">": "&gt;",
@@ -2527,22 +2625,32 @@ function formatarData(data) {
 function formatarDataHoraFinalizacao(data, hora = "") {
   if (!data) return "-";
 
-  const correspondencia = String(data).match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?/);
+  const texto = String(data);
+  // Instantes com fuso (ex.: toISOString(), em UTC) precisam ser convertidos para o horário local;
+  // ler os dígitos diretamente mostraria a hora UTC (4 h adiantada em Manaus/Boa Vista).
+  if (/T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$/.test(texto)) {
+    const instante = new Date(texto);
+    if (!Number.isNaN(instante.getTime())) {
+      const doisDigitos = (valor) => String(valor).padStart(2, "0");
+      return `${doisDigitos(instante.getDate())}/${doisDigitos(instante.getMonth() + 1)}/${instante.getFullYear()} às ${doisDigitos(instante.getHours())}:${doisDigitos(instante.getMinutes())}`;
+    }
+  }
+
+  const correspondencia = texto.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/);
   if (!correspondencia) return "-";
 
-  const [, ano, mes, dia, horaData, minutoData, segundoData] = correspondencia;
-  const correspondenciaHora = String(hora).match(/^(\d{2}):(\d{2})(?::(\d{2}))?/);
+  const [, ano, mes, dia, horaData, minutoData] = correspondencia;
+  const correspondenciaHora = String(hora).match(/^(\d{2}):(\d{2})/);
   const horas = horaData || correspondenciaHora?.[1];
   const minutos = minutoData || correspondenciaHora?.[2];
-  const segundos = segundoData || correspondenciaHora?.[3] || "00";
   const dataFormatada = `${dia}/${mes}/${ano}`;
 
-  return horas && minutos ? `${dataFormatada} às ${horas}:${minutos}:${segundos}` : dataFormatada;
+  return horas && minutos ? `${dataFormatada} às ${horas}:${minutos}` : dataFormatada;
 }
 
 function formatarDataHora(data, hora) {
   if (!data && !hora) return "-";
-  return `${formatarData(data)}${hora ? ` às ${hora}` : ""}`;
+  return `${formatarData(data)}${hora ? ` às ${String(hora).slice(0, 5)}` : ""}`;
 }
 
 function formatarDataHoraCadastro(dataHora) {
@@ -2566,7 +2674,7 @@ function classePrioridade(prioridade) {
 
 function obterCoresGrafico(labels) {
   const coresPadrao = ["#3182ce", "#48bb78", "#ed8936", "#f56565", "#9f7aea", "#63b3ed"];
-  return labels.map((label, index) => coresPrioridade[label] || coresPadrao[index % coresPadrao.length]);
+  return labels.map((label, index) => coresStatus[label] || coresPrioridade[label] || coresPadrao[index % coresPadrao.length]);
 }
 
 function classeStatus(status) {
@@ -3024,7 +3132,7 @@ function criarCardPlanner(checklist) {
   const atrasada = checklist.dataConclusao && new Date(`${checklist.dataConclusao}T23:59:59`) < new Date() && p.percentual < 100;
   const responsaveis = nomesResponsaveisPlanner(checklist); const nomes = responsaveis.join(", ");
   const iniciais = responsaveis.length ? responsaveis.map((nome) => nome[0]).join("").slice(0, 3).toUpperCase() : "?";
-  return `<article class="planner-card" role="button" tabindex="0" draggable="${usuarioAtualEhAdmin()}" data-planner-id="${escapeHtml(checklist.id)}" aria-label="Abrir tarefa ${escapeHtml(titulo)}"><div class="planner-card-top"><span class="planner-project-codes">${renderizarCodigosProjetoPlanner(checklist)}</span>${checklist.origem === "atividade" ? `<span class="planner-sync-badge">AUTO</span>` : checklist.origem === "hibrido" ? `<span class="planner-sync-badge">SYNC</span>` : ""}<span class="planner-code obra-code">${escapeHtml(checklist.obraCodigo || "—")}</span><span class="planner-avatar" title="${escapeHtml(nomes || "Sem responsável")}">${escapeHtml(iniciais)}</span></div><p class="planner-card-work">${escapeHtml(checklist.obra)}</p><h3>${escapeHtml(titulo)}</h3><p class="planner-card-project">${escapeHtml(checklist.projeto)}</p><p class="planner-card-type">${escapeHtml(checklist.tipo)}</p><div class="planner-card-badges"><span class="badge ${classeStatus(checklist.status || "Não iniciado")}">${escapeHtml(checklist.status || "Não iniciado")}</span><span class="badge ${classePrioridade(checklist.prioridade || "P1")}">${escapeHtml(checklist.prioridade || "P1")}</span></div><p class="planner-due ${atrasada ? "overdue" : ""}"><i class="far fa-calendar"></i> ${checklist.dataConclusao ? formatarData(checklist.dataConclusao) : "Sem conclusão"}</p><div class="planner-card-checklist">${grupos.map(criarGrupoCardPlanner).join("")}</div><footer class="planner-footer"><span><i class="far fa-square-check"></i> ${p.concluidos} / ${p.total}</span>${resumo.agendados ? `<span>📅 ${resumo.agendados}</span>` : ""}${resumo.hoje ? `<span>Hoje ${resumo.hoje}</span>` : ""}${resumo.atrasados ? `<span>⚠ ${resumo.atrasados}</span>` : ""}<strong>${p.percentual}%</strong></footer><div class="planner-progress-bar"><span style="width:${p.percentual}%"></span></div></article>`;
+  return `<article class="planner-card" role="button" tabindex="0" draggable="${usuarioAtualEhAdmin()}" data-planner-id="${escapeHtml(checklist.id)}" aria-label="Abrir tarefa ${escapeHtml(titulo)}"><div class="planner-card-top"><span class="planner-project-codes">${renderizarCodigosProjetoPlanner(checklist)}</span>${checklist.origem === "atividade" ? `<span class="planner-sync-badge">AUTO</span>` : checklist.origem === "hibrido" ? `<span class="planner-sync-badge">SYNC</span>` : ""}${checklist.obraCodigo ? `<span class="planner-code obra-code">${escapeHtml(checklist.obraCodigo)}</span>` : ""}<span class="planner-avatar" title="${escapeHtml(nomes || "Sem responsável")}">${escapeHtml(iniciais)}</span></div><p class="planner-card-work">${escapeHtml(checklist.obra)}</p><h3>${escapeHtml(titulo)}</h3><p class="planner-card-project">${escapeHtml(checklist.projeto)}</p><p class="planner-card-type">${escapeHtml(checklist.tipo)}</p><div class="planner-card-badges"><span class="badge ${classeStatus(checklist.status || "Não iniciado")}">${escapeHtml(checklist.status || "Não iniciado")}</span><span class="badge ${classePrioridade(checklist.prioridade || "P1")}">${escapeHtml(checklist.prioridade || "P1")}</span></div><p class="planner-due ${atrasada ? "overdue" : ""}"><i class="far fa-calendar"></i> ${checklist.dataConclusao ? formatarData(checklist.dataConclusao) : "Sem conclusão"}</p><div class="planner-card-checklist">${grupos.map(criarGrupoCardPlanner).join("")}</div><footer class="planner-footer"><span><i class="far fa-square-check"></i> ${p.concluidos} / ${p.total}</span>${resumo.agendados ? `<span>📅 ${resumo.agendados}</span>` : ""}${resumo.hoje ? `<span>Hoje ${resumo.hoje}</span>` : ""}${resumo.atrasados ? `<span>⚠ ${resumo.atrasados}</span>` : ""}<strong>${p.percentual}%</strong></footer><div class="planner-progress-bar"><span style="width:${p.percentual}%"></span></div></article>`;
 }
 function criarDataLocalPlanner(valor) { if (!valor) return null; const [ano, mes, dia] = valor.split("-").map(Number); return ano && mes && dia ? new Date(ano, mes - 1, dia) : null; }
 function criarDataHoraLocalPlanner(data, hora = "") { if (!data) return null; const [ano, mes, dia] = data.split("-").map(Number); const [horas = 23, minutos = 59] = hora ? hora.split(":").map(Number) : [23, 59]; return new Date(ano, mes - 1, dia, horas, minutos, 0, 0); }
@@ -3042,7 +3150,7 @@ function usuarioPodePlanejarItemPlanner(checklist) {
   return Boolean(colaborador) && nomesResponsaveisPlanner(checklist).some((nome) => normalizarTexto(nome) === colaborador);
 }
 function formatarMinutosPlanner(minutos) { const total = Number(minutos) || 0; return `${Math.floor(total / 60)}h${String(total % 60).padStart(2, "0")}`; }
-function renderizarMetadadosItemPlanner(item, checklist) { const prazo = formatarPrazoItemPlanner(item), responsavel = obterResponsavelEfetivoItemPlanner(item, checklist), situacao = obterSituacaoPrazoItemPlanner(item), count = Number(item.atividadeCount) || 0; if (!prazo && !responsavel && !count) return ""; return `<span class="planner-item-metadata ${situacao === "atrasado" ? "planner-item-overdue" : situacao === "hoje" ? "planner-item-due-today" : situacao === "proximo" ? "planner-item-due-soon" : ""}">${count ? `<span class="planner-activity-state">${item.concluido ? "✓ Concluído" : "● Em andamento"} · ${count} atividade${count === 1 ? "" : "s"} · ${formatarMinutosPlanner(item.minutosRegistrados)}</span><span>${escapeHtml((item.colaboradoresAtividade || []).join(" · "))}</span>` : ""}${prazo ? `<span class="planner-item-date"><i class="far fa-calendar"></i> ${situacao === "atrasado" ? "Atrasado · " : ""}${escapeHtml(prazo)}</span>` : ""}${responsavel ? `<span class="planner-item-owner">${escapeHtml(responsavel)}</span>` : ""}</span>`; }
+function renderizarMetadadosItemPlanner(item, checklist) { const prazo = formatarPrazoItemPlanner(item), responsavel = obterResponsavelEfetivoItemPlanner(item, checklist), situacao = obterSituacaoPrazoItemPlanner(item), count = Number(item.atividadeCount) || 0; if (!prazo && !responsavel && !count) return ""; const colaboradoresAtividade = (item.colaboradoresAtividade || []).filter(Boolean); const colaboradoresDiferentesDoResponsavel = colaboradoresAtividade.length > 0 && colaboradoresAtividade.join(" · ") !== String(responsavel || "").trim(); return `<span class="planner-item-metadata ${situacao === "atrasado" ? "planner-item-overdue" : situacao === "hoje" ? "planner-item-due-today" : situacao === "proximo" ? "planner-item-due-soon" : ""}">${count ? `<span class="planner-activity-state">${item.concluido ? "✓ Concluído" : "● Em andamento"} · ${count} atividade${count === 1 ? "" : "s"} · ${formatarMinutosPlanner(item.minutosRegistrados)}</span>${colaboradoresDiferentesDoResponsavel ? `<span>${escapeHtml(colaboradoresAtividade.join(" · "))}</span>` : ""}` : ""}${prazo ? `<span class="planner-item-date"><i class="far fa-calendar"></i> ${situacao === "atrasado" ? "Atrasado · " : ""}${escapeHtml(prazo)}</span>` : ""}${responsavel ? `<span class="planner-item-owner">${escapeHtml(responsavel)}</span>` : ""}</span>`; }
 function calcularResumoPrazosPlanner(checklist) { const estados = (checklist.itens || []).map(obterSituacaoPrazoItemPlanner); return { agendados: estados.filter(e => e !== "sem-prazo").length, hoje: estados.filter(e => e === "hoje").length, atrasados: estados.filter(e => e === "atrasado").length }; }
 function localizarItemPlanner(checklistId, itemId) { const checklist = plannerChecklists.find(c => String(c.id) === String(checklistId)); const item = checklist?.itens?.find(i => String(i.id) === String(itemId)); return checklist && item ? { checklist, item } : null; }
 let plannerItemFocoAnterior = null;

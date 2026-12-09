@@ -103,7 +103,7 @@ assert.equal((chamadasClassificacoes[2].query.match(/atividade-/g) || []).length
 assert.equal(classificacoesEmLotes.length, 3);
 const unicaApi = _test.validarClassificacoes({ projeto: "CFTV", dataInicio: "2026-08-20", horaInicio: "08:00", dataTermino: "2026-08-20", horaTermino: "09:29", classificacoes: [{ fase: "Estudos", item: "ABNT NBR 5410", minutosDedicados: 1 }] });
 assert.equal(unicaApi[0].minutosDedicados, 89, "a API deve atribuir toda a duração à classificação única");
-assert.throws(() => _test.validarClassificacoes({ projeto: "CFTV", dataInicio: "2026-08-20", horaInicio: "08:00", dataTermino: "2026-08-20", horaTermino: "10:00", classificacoes: [{ fase: "Estudos", item: "A", minutosDedicados: 50 }, { fase: "Estudos", item: "B", minutosDedicados: 50 }] }), /rateio \(100 min\)/);
+assert.throws(() => _test.validarClassificacoes({ projeto: "CFTV", dataInicio: "2026-08-20", horaInicio: "08:00", dataTermino: "2026-08-20", horaTermino: "10:00", classificacoes: [{ fase: "Estudos", item: "A", minutosDedicados: 50 }, { fase: "Estudos", item: "B", minutosDedicados: 50 }] }), /tempo distribuído entre os itens \(01:40\) deve ser igual à duração da atividade \(02:00\)/);
 
 const base = {
   id: "00000000-0000-0000-0000-000000000001",

@@ -106,6 +106,7 @@
       </div>`;
     document.body.appendChild(modal);
     modal.addEventListener("click", (event) => { if (event.target === modal) closeProfileModal(); });
+    modal.addEventListener("keydown", (event) => { if (event.key === "Escape") closeProfileModal(); });
     document.getElementById("profileModalClose")?.addEventListener("click", closeProfileModal);
     document.getElementById("profileCancel")?.addEventListener("click", closeProfileModal);
     document.getElementById("profileForm")?.addEventListener("submit", saveProfile);
@@ -172,6 +173,7 @@
       });
       aplicarUsuarioNoMenu(data.user);
       closeProfileModal();
+      window.dispatchEvent(new CustomEvent("siteauth:perfil-atualizado", { detail: data.user }));
       alert("Perfil atualizado com sucesso.");
     } catch (error) {
       alert(error.message || "Não foi possível atualizar o perfil.");
@@ -231,7 +233,10 @@
     else if (pathMatches(ADMIN_PATHS) && user.perfil !== "admin") window.location.replace("/");
   }
 
-  window.SiteAuth = { getCurrentUser, requestJson, redirectToHomeLogin, aplicarUsuarioNoMenu };
+  window.SiteAuth = { getCurrentUser, requestJson, redirectToHomeLogin, aplicarUsuarioNoMenu, openProfileModal, closeProfileModal };
+
+  // Páginas que já controlam o próprio menu e login (ex.: /atividades) usam só o formulário de Perfil.
+  if (window.SITE_AUTH_OPCOES?.somentePerfil) return;
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", inicializarMenuUsuario);

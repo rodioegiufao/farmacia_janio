@@ -1858,6 +1858,9 @@ label small[id$="ObraIdentificacao"], #obraIdentificacao { display: block; margi
 .planner-gantt-day.weekend { background: color-mix(in srgb,var(--text-light),transparent 92%); }
 .planner-gantt-day.planner-gantt-week-boundary { border-left: 1px solid color-mix(in srgb,var(--border-color),var(--text-light) 38%); }
 .planner-gantt-timeline { position: relative; align-items: center; background: repeating-linear-gradient(to right,transparent 0,transparent calc(var(--day-width) - 1px),color-mix(in srgb,var(--border-color),transparent 45%) calc(var(--day-width) - 1px),color-mix(in srgb,var(--border-color),transparent 45%) var(--day-width)); }
+/* Tudo na mesma faixa: elementos que ocupam o mesmo dia não podem abrir linhas novas na grade */
+.planner-gantt-timeline > * { grid-row: 1; }
+.planner-gantt-segment.continuation { opacity: .35; background-image: repeating-linear-gradient(135deg, transparent 0 4px, rgba(255,255,255,.18) 4px 8px); }
 .planner-gantt-week-divider { z-index: 1; align-self: stretch; width: 1px; background: color-mix(in srgb,var(--border-color),var(--text-light) 34%); pointer-events: none; }
 .planner-gantt-bar { z-index: 2; height: 21px; margin: 0 1px; padding: 0; border: 0; border-radius: 2px; background: color-mix(in srgb,var(--accent-light),transparent 14%); box-shadow: none; }
 .planner-gantt-bar.aggregate { height: 17px; border-radius: 2px; }
@@ -2314,3 +2317,28 @@ body.delivery-report-open { overflow: hidden; }
   .activities-table tr.activity-details-row[hidden] { display: none; }
   .activities-table tr.activity-details-row > td { display: block !important; }
 }
+
+/* Gantt no celular: coluna de nomes menor, para sobrar espaço para os dias */
+@media (max-width: 720px) {
+  .planner-gantt-grid { --label-width: 196px; --hours-width: 46px; --day-width: 34px; }
+  .planner-gantt-label .planner-gantt-toggle { flex-basis: 20px; }
+  .planner-gantt-hours-column { padding-inline: 2px 6px; }
+  .planner-gantt-label .planner-gantt-process-button { font-size: .72rem; line-height: 1.15; white-space: normal; overflow-wrap: normal; hyphens: auto; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+}
+
+/* Celular: o realce de toque fica no cartão inteiro, não em retalhos atrás de cada campo */
+@media (max-width: 640px) {
+  .activities-table tr.activity-summary-row:hover > td { background: transparent; }
+  .activities-table tr.activity-summary-row:hover { background: rgba(99, 179, 237, 0.06); }
+}
+
+/* Relatório de entrega > Disciplinas: colunas proporcionais, o link não fica cortado */
+.delivery-report-disciplines table { width: 100%; min-width: 0; table-layout: fixed; }
+.delivery-report-disciplines th:nth-child(1) { width: 22%; }
+.delivery-report-disciplines th:nth-child(2) { width: 17%; }
+.delivery-report-disciplines th:nth-child(3) { width: 13%; }
+.delivery-report-disciplines th:nth-child(4) { width: 9%; }
+.delivery-report-disciplines th:nth-child(5) { width: 10%; }
+.delivery-report-disciplines th:nth-child(6) { width: 29%; }
+.delivery-report-disciplines table input, .delivery-report-disciplines table select { width: 100%; min-width: 0; }
+@media (max-width: 760px) { .delivery-report-disciplines table { min-width: 720px; } }

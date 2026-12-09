@@ -75,4 +75,21 @@ const ler = (arquivo) => fs.readFileSync(path.join(raiz, arquivo), "utf8");
   assert.match(calendario[2], /"13:00";"2026-12-09";"17:00";"4";"Ana"/);
 }
 
+// 6) Término antes do início é recusado para qualquer projeto
+{
+  const { validarIntervaloAtividade } = require("../api/atividades.js")._test;
+  assert.throws(() => validarIntervaloAtividade({ projeto: "Site", dataInicio: "2026-09-27", horaInicio: "15:00", dataTermino: "2026-09-27", horaTermino: "14:28" }), /posterior ao início/);
+  assert.doesNotThrow(() => validarIntervaloAtividade({ dataInicio: "2026-10-18", horaInicio: "22:00", dataTermino: "2026-10-19", horaTermino: "01:00" }), "atravessar a meia-noite é permitido");
+  assert.doesNotThrow(() => validarIntervaloAtividade({ dataInicio: "2026-12-10", horaInicio: "08:00", dataTermino: "", horaTermino: "" }), "atividade em aberto é permitida");
+}
+
+// 7) Gantt: barras numa única faixa (antes, atividades que atravessavam a meia-noite abriam faixas extras)
+{
+  const css = ler("atividades/style.css");
+  const script = ler("atividades/script.js");
+  assert.match(css, /\.planner-gantt-timeline > \* \{ grid-row: 1; \}/);
+  assert.match(script, /grid-column:\$\{coluna\} \/ span 1/, "uma célula por dia no Gantt");
+  assert.match(script, /Continuação de atividade iniciada em/);
+}
+
 console.log("correcoes-atividades.test.js: ok");

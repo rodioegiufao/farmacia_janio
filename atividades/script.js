@@ -1371,7 +1371,18 @@ function navegarSemanaPlanejamento(direcao) {
 function definirSemanaVisivelInicial() {
   const semanas = ordenarSemanasPlanejamento(Object.entries(agruparAtividadesPorSemana(obterAtividadesSemanaisFiltradas())));
   const indiceSemanaAtual = obterIndiceSemanaAtual(semanas);
-  semanaVisivelIndex = indiceSemanaAtual >= 0 ? indiceSemanaAtual : 0;
+  if (indiceSemanaAtual >= 0) {
+    semanaVisivelIndex = indiceSemanaAtual;
+    return;
+  }
+  // Sem planejamento na semana atual: abre na semana mais recente até hoje (antes abria na mais antiga).
+  const numeroSemanaAtual = obterNumeroSemanaAno(new Date());
+  let indiceMaisRecente = -1;
+  semanas.forEach(([semana], indice) => {
+    const numero = extrairNumeroSemana(semana);
+    if (numero !== null && numero <= numeroSemanaAtual) indiceMaisRecente = indice;
+  });
+  semanaVisivelIndex = indiceMaisRecente >= 0 ? indiceMaisRecente : Math.max(0, semanas.length - 1);
 }
 
 function obterIndiceSemanaAtual(semanas) {
@@ -1675,7 +1686,15 @@ function formatarDiaSemana(data) {
 
 function criarCelulaCalendario(dia, hora, lista) {
   const dataIso = obterDataIsoLocal(dia);
-  const itens = lista.filter((atividade) => atividadeOcupaHora(atividade, dataIso, hora));
+  const minutosInicio = (atividade) => {
+    if (atividade.dataInicio && atividade.dataInicio < dataIso) return -1;
+    const [h, m] = String(atividade.horaInicio || "00:00").split(":").map(Number);
+    return (h || 0) * 60 + (m || 0);
+  };
+  // Continuações primeiro e, depois, os cards em ordem de horário de início.
+  const itens = lista
+    .filter((atividade) => atividadeOcupaHora(atividade, dataIso, hora))
+    .sort((a, b) => minutosInicio(a) - minutosInicio(b) || String(a.colaborador || "").localeCompare(String(b.colaborador || "")));
   // O card completo aparece só na primeira hora ocupada no dia; nas seguintes, uma faixa indica a continuação.
   return `<div class="calendar-cell">${itens.map((atividade) => (
     hora > 0 && atividadeOcupaHora(atividade, dataIso, hora - 1)
@@ -3073,7 +3092,27 @@ function tooltipHorasPlannerGantt(no) { const m = no.metricas; return `No perío
 function tooltipOperacionalGantt(no, segmento) { return [no.nome, rotuloDataGantt(segmento.data), `${formatarMinutosPlanner(segmento.minutos)} registradas`, `${segmento.itens?.length || (no.tipo === "item" ? 1 : 0)} itens movimentados`, `${segmento.colaboradores.length} colaboradores`, segmento.itens?.length ? `Itens: ${segmento.itens.map((i) => i.nome).join(" · ")}` : ""].filter(Boolean).join("\n"); }
 function conteudoNoGantt(no, intervalo, dias) {
   const janela = plannerGanttMostrarJanela && no.tipo !== "item" && no.metricas.primeiraMovimentacao ? (() => { const ini=Math.max(1,PLANNER_GANTT.diferencaDias(intervalo.inicio,no.metricas.primeiraMovimentacao)+1), fim=Math.min(dias.length,PLANNER_GANTT.diferencaDias(intervalo.inicio,no.metricas.ultimaMovimentacao)+1); return fim>=ini?`<span class="planner-gantt-window" style="grid-column:${ini} / span ${fim-ini+1}"></span>`:""; })() : "";
-  return divisoriasSemanasPlannerGantt(dias) + janela + no.segmentosPeriodo.map((segmento) => { const ini=Math.max(1,PLANNER_GANTT.diferencaDias(intervalo.inicio,segmento.data)+1), fim=Math.min(dias.length,PLANNER_GANTT.diferencaDias(intervalo.inicio,segmento.dataFim)+1); if(fim<ini||fim<1||ini>dias.length)return ""; const nivel=segmento.minutos<=240?1:segmento.minutos<=480?2:segmento.minutos<=960?3:4, tooltip=tooltipOperacionalGantt(no,segmento); return `<span class="planner-gantt-bar planner-gantt-bar--${no.tipo} planner-gantt-segment intensity-${nivel} ${no.tipo!=="item"?"aggregate":""}" style="grid-column:${ini} / span ${fim-ini+1}" title="${escapeHtml(tooltip)}"></span>`; }).join("");;
+  // Uma célula por dia, todas na mesma linha. Antes, cada segmento ia de data a dataFim; atividades que
+  // atravessam a meia-noite se sobrepunham ao segmento do dia seguinte e a grade abria novas faixas.
+  const porDia = new Map();
+  no.segmentosPeriodo.forEach((segmento) => {
+    const ini = Math.max(1, PLANNER_GANTT.diferencaDias(intervalo.inicio, segmento.data) + 1);
+    const fim = Math.min(dias.length, PLANNER_GANTT.diferencaDias(intervalo.inicio, segmento.dataFim) + 1);
+    if (fim < ini || fim < 1 || ini > dias.length) return;
+    for (let coluna = ini; coluna <= fim; coluna += 1) {
+      const dia = porDia.get(coluna) || { inicio: null, continuacoes: [] };
+      if (coluna === PLANNER_GANTT.diferencaDias(intervalo.inicio, segmento.data) + 1) dia.inicio = segmento;
+      else dia.continuacoes.push(segmento);
+      porDia.set(coluna, dia);
+    }
+  });
+  return divisoriasSemanasPlannerGantt(dias) + janela + [...porDia].sort(([a], [b]) => a - b).map(([coluna, dia]) => {
+    const minutos = dia.inicio?.minutos || 0;
+    const nivel = !dia.inicio ? 1 : minutos <= 240 ? 1 : minutos <= 480 ? 2 : minutos <= 960 ? 3 : 4;
+    const notaContinuacao = dia.continuacoes.length ? `Continuação de atividade iniciada em ${dia.continuacoes.map((s) => rotuloDataGantt(s.data)).join(", ")}` : "";
+    const tooltip = [dia.inicio ? tooltipOperacionalGantt(no, dia.inicio) : `${no.nome}\n${rotuloDataGantt(dias[coluna - 1])}`, notaContinuacao].filter(Boolean).join("\n");
+    return `<span class="planner-gantt-bar planner-gantt-bar--${no.tipo} planner-gantt-segment intensity-${nivel} ${no.tipo !== "item" ? "aggregate" : ""} ${dia.inicio ? "" : "continuation"}" style="grid-column:${coluna} / span 1" title="${escapeHtml(tooltip)}"></span>`;
+  }).join("");
 }
 function linhaPlannerGantt(no, intervalo, dias) {
   const id=`${no.tipo}:${no.id}`, recolhivel=no.tipo!=="item", recolhido=plannerGanttRecolhidos.has(id), tipoCss=no.tipo==="projeto"?"project":no.tipo==="fase"?"phase":no.tipo;

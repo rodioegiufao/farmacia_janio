@@ -164,7 +164,16 @@ function fromDatabaseRecord(record) {
 function fromDatabaseRecordComObra(enriched, classificacoes = []) {
   return { ...fromDatabaseRecord(enriched), obraId: enriched.obra_id || "", obraCodigo: enriched.obraCodigo || "", obra: enriched.obra || "", classificacoes: obterClassificacoesAtividade({ ...enriched, classificacoes }) };
 }
+// Término informado precisa ser posterior ao início (antes, qualquer projeto sem Fases aceitava término anterior).
+function validarIntervaloAtividade(body) {
+  const dataTermino = String(body.dataTermino || "").trim(), horaTermino = String(body.horaTermino || "").trim();
+  if (!dataTermino && !horaTermino) return;
+  if (!dataTermino || !horaTermino) throw Object.assign(new Error("Informe a data e o horário de término juntos, ou deixe os dois em branco para registrar a atividade em aberto."), { statusCode: 422 });
+  const inicio = Date.parse(`${body.dataInicio}T${body.horaInicio}`), fim = Date.parse(`${dataTermino}T${horaTermino}`);
+  if (Number.isFinite(inicio) && Number.isFinite(fim) && fim <= inicio) throw Object.assign(new Error("O término da atividade deve ser posterior ao início. Confira a data e o horário de término."), { statusCode: 422 });
+}
 function validarClassificacoes(body) {
+  validarIntervaloAtividade(body);
   const exige = projetoExigeFaseItem(body.projeto);
   if (!exige) return [];
   if (!Array.isArray(body.classificacoes) || !body.classificacoes.length) throw Object.assign(new Error("Selecione pelo menos uma Fase e um Item para este Projeto."), { statusCode: 422 });
@@ -459,5 +468,6 @@ module.exports._test = {
   possuiValor,
   setsIguais,
   validarClassificacoes,
+  validarIntervaloAtividade,
   toDatabaseRecord
 };

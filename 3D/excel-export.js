@@ -3,7 +3,10 @@
 // `pavimentos`: lista por pavimento ([{ label, items }]) quando a opção "Separar
 // por pavimento" está ligada. As duas abas ganham a coluna Pavimento e cada
 // pavimento tem suas próprias quantidades nas associações do orçamento.
-export async function downloadMaterialsAsExcel(items, normalizeSearchText, { pavimentos = null } = {}) {
+// `modelos`: [{ nome, pavimentos: [{ label, items }] }]. Com ele, a aba Associações
+// sai em níveis, sem a coluna Pavimento: "1." modelo IFC, "1.1" pavimento e
+// "1.1.1" cada item do orçamento daquele pavimento.
+export async function downloadMaterialsAsExcel(items, normalizeSearchText, { pavimentos = null, modelos = null } = {}) {
     if (!Array.isArray(items) || !items.length) {
         return;
     }
@@ -29,6 +32,31 @@ export async function downloadMaterialsAsExcel(items, normalizeSearchText, { pav
         );
         return { ...grupo, associationRows, matchedDescriptions };
     });
+    const linhaTexto = (valores) => `
+        <Row>
+            ${valores.map((v) => (typeof v === "number" ? `<Cell><Data ss:Type="Number">${v}</Data></Cell>` : v === null ? "<Cell/>" : `<Cell><Data ss:Type="String">${sanitizeSpreadsheetCell(v)}</Data></Cell>`)).join("")}
+        </Row>`;
+    const hierarquico = Array.isArray(modelos) && modelos.length > 0;
+    let linhasAssociacoesHierarquicas = "";
+    if (hierarquico) {
+        const partes = [];
+        let numeroModelo = 0;
+        for (const modelo of modelos) {
+            const pavimentosDoModelo = (modelo.pavimentos || []).map((pavimento) => ({
+                label: pavimento.label,
+                linhas: buildAssociationRows(associationDefinitions, getItemsByDescription(pavimento.items, normalizeFn), normalizeFn).associationRows
+            })).filter((pavimento) => pavimento.linhas.length);
+            if (!pavimentosDoModelo.length) continue;
+            numeroModelo += 1;
+            partes.push(linhaTexto([`${numeroModelo}.`, null, null, modelo.nome, null, null]));
+            pavimentosDoModelo.forEach((pavimento, indicePavimento) => {
+                const prefixo = `${numeroModelo}.${indicePavimento + 1}`;
+                partes.push(linhaTexto([prefixo, null, null, pavimento.label, null, null]));
+                pavimento.linhas.forEach((a, indice) => partes.push(linhaTexto([`${prefixo}.${indice + 1}`, String(a.codigo ?? ""), String(a.base ?? ""), String(a.descricao ?? ""), String(a.unidade ?? ""), Number(a.quantidade) || 0])));
+            });
+        }
+        linhasAssociacoesHierarquicas = partes.join("");
+    }
     const celulaPavimento = (rotulo) => (porPavimento ? `<Cell><Data ss:Type="String">${sanitizeSpreadsheetCell(rotulo)}</Data></Cell>` : "");
     const cabecalhoPavimento = porPavimento ? `<Cell><Data ss:Type="String">Pavimento</Data></Cell>` : "";
 
@@ -75,7 +103,7 @@ export async function downloadMaterialsAsExcel(items, normalizeSearchText, { pav
     <Worksheet ss:Name="Associacoes">
         <Table>
             <Row>
-                ${cabecalhoPavimento}
+                ${hierarquico ? "" : cabecalhoPavimento}
                 <Cell><Data ss:Type="String">Item</Data></Cell>
                 <Cell><Data ss:Type="String">Código</Data></Cell>
                 <Cell><Data ss:Type="String">Banco</Data></Cell>
@@ -83,7 +111,7 @@ export async function downloadMaterialsAsExcel(items, normalizeSearchText, { pav
                 <Cell><Data ss:Type="String">Und</Data></Cell>
                 <Cell><Data ss:Type="String">Quant.</Data></Cell>
             </Row>
-            ${blocos.flatMap((bloco, indiceBloco) => bloco.associationRows.map((association, index) => ({ association, index, indiceBloco, bloco })))
+            ${hierarquico ? linhasAssociacoesHierarquicas : blocos.flatMap((bloco, indiceBloco) => bloco.associationRows.map((association, index) => ({ association, index, indiceBloco, bloco })))
                 .map(
                     ({ association, index, indiceBloco, bloco }) => `
         <Row>

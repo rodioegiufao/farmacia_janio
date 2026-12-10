@@ -2,7 +2,7 @@
 import { currentModels, focusObjectById, generateMaterialsButton, lastMaterialsResults, loadedModels, materialsIdsPanel, materialsIdsSummary, materialsPanel, materialsPanelToggleButton, materialsResultsList, materialsSearchInput, materialsSummary, viewer } from "../viewer-authenticated.js";
 import { materialsFeatureAllowed } from "./access.js";
 import { abrirGeradorMemorial, downloadMaterialsAsExcel } from "./excel.js";
-import { applyMaterialsSearch, findMaterialObjectIds, generateAndRenderMaterialsList, groupMaterialsByStorey, materialsAllResults, materialsByStoreyEnabled, normalizeSearchText, setMaterialsByStorey } from "./materials.js";
+import { applyMaterialsSearch, findMaterialObjectIds, generateAndRenderMaterialsList, groupMaterialsByModelAndStorey, groupMaterialsByStorey, materialsAllResults, materialsByStoreyEnabled, normalizeSearchText, setMaterialsByStorey } from "./materials.js";
 import { activeProjectKey } from "./model-loading.js";
 import { PROJECT_CONFIGS } from "../project-config.js";
 
@@ -57,24 +57,22 @@ export function setupMaterialsPanelControls() {
     }
     downloadMaterialsExcelButton?.addEventListener("click", () => {
         if (!materialsFeatureAllowed) return;
+        if (!materialsByStoreyEnabled) {
+            downloadMaterialsAsExcel(lastMaterialsResults, normalizeSearchText);
+            return;
+        }
+        const modelos = modelosCarregados();
+        const nomes = new Map(modelos.map((m) => [m.id, m.displayName]));
         downloadMaterialsAsExcel(lastMaterialsResults, normalizeSearchText, {
-            pavimentos: materialsByStoreyEnabled ? groupMaterialsByStorey(lastMaterialsResults) : null
+            pavimentos: groupMaterialsByStorey(lastMaterialsResults),
+            modelos: groupMaterialsByModelAndStorey(lastMaterialsResults, modelos.map((m) => m.id))
+                .map((modelo) => ({ ...modelo, nome: nomes.get(modelo.modelId) || modelo.modelId || "Modelo" }))
         });
     });
     generateMemorialButton?.addEventListener("click", () => {
         if (!materialsFeatureAllowed) return;
         // Um memorial por IFC: lista completa (ignora o filtro de busca) + modelos carregados
-        const modelos = [...loadedModels.keys()].map((id) => {
-            const configurado = currentModels.find((m) => m.id === id);
-            const carregado = loadedModels.get(id);
-            return {
-                id,
-                src: configurado?.src || carregado?.uploadDateSrc || "",
-                // modelos enviados pelo upload não têm nome no cadastro: usa o nome do arquivo
-                displayName: configurado?.displayName || configurado?.label || carregado?.displayName
-                    || String(configurado?.src || "").split(/[\\/]/).pop() || id
-            };
-        });
+        const modelos = modelosCarregados();
         abrirGeradorMemorial({
             itens: materialsAllResults,
             modelos,
@@ -85,6 +83,21 @@ export function setupMaterialsPanelControls() {
     });
 
     updateMaterialsDownloadButton();
+}
+
+// Modelos carregados com o nome que aparece para o usuário (no upload, o nome do arquivo).
+function modelosCarregados() {
+    return [...loadedModels.keys()].map((id) => {
+        const configurado = currentModels.find((m) => m.id === id);
+        const carregado = loadedModels.get(id);
+        return {
+            id,
+            src: configurado?.src || carregado?.uploadDateSrc || "",
+            // modelos enviados pelo upload não têm nome no cadastro: usa o nome do arquivo
+            displayName: configurado?.displayName || configurado?.label || carregado?.displayName
+                || String(configurado?.src || "").split(/[\\/]/).pop() || id
+        };
+    });
 }
 
 export function updateMaterialsDownloadButton() {

@@ -60,11 +60,22 @@ export function identifyStorey(nome) {
     return { key: `nome-${chave}`, label: original, order: 5000 };
 }
 export function storeyKeyOf(nome) { return identifyStorey(nome).key; }
+// [{ modelId, pavimentos: [grupo de groupMaterialsByStorey] }], um por modelo
+// IFC que tem material, na ordem em que os modelos aparecem em `ordemModelos`.
+export function groupMaterialsByModelAndStorey(items, ordemModelos = []) {
+    const modelos = new Set();
+    (items || []).forEach((item) => (item.quantityByModelStorey || new Map()).forEach((_partes, modelId) => modelos.add(modelId)));
+    const posicao = (id) => { const i = ordemModelos.indexOf(id); return i < 0 ? ordemModelos.length : i; };
+    return [...modelos]
+        .sort((a, b) => posicao(a) - posicao(b) || String(a).localeCompare(String(b), "pt-BR", { numeric: true }))
+        .map((modelId) => ({ modelId, pavimentos: groupMaterialsByStorey(items, (item) => item.quantityByModelStorey?.get(modelId)) }))
+        .filter((modelo) => modelo.pavimentos.length);
+}
 // [{ key, label, items: [{ name, quantity, unitLabel }] }] na ordem dos pavimentos.
-export function groupMaterialsByStorey(items) {
+export function groupMaterialsByStorey(items, partesDoItem = (item) => item.quantityByStorey) {
     const grupos = new Map();
     for (const item of items || []) {
-        for (const [key, parte] of item.quantityByStorey || []) {
+        for (const [key, parte] of partesDoItem(item) || []) {
             if (!(parte.quantity > 0)) continue;
             if (!grupos.has(key)) grupos.set(key, { key, label: parte.label, order: parte.order, sourceNames: new Set(), items: [] });
             const grupo = grupos.get(key);
@@ -812,16 +823,24 @@ export function collectQuantitativeMaterials() {
                     quantity: 0,
                     unitLabel: normalized.unitLabel,
                     quantityByModel: new Map(),
-                    quantityByStorey: new Map()
+                    quantityByStorey: new Map(),
+                    quantityByModelStorey: new Map()
                 };
 
                 current.quantity += normalized.quantity;
 
                 const storeyName = storeyNameOfMetaObject(metaObject), storey = identifyStorey(storeyName);
-                const storeyPart = current.quantityByStorey.get(storey.key) || { label: storey.label, order: storey.order, sourceNames: new Set(), quantity: 0 };
-                storeyPart.quantity += normalized.quantity;
-                if (storeyName) storeyPart.sourceNames.add(storeyName);
-                current.quantityByStorey.set(storey.key, storeyPart);
+                const somarPavimento = (mapa) => {
+                    const parte = mapa.get(storey.key) || { label: storey.label, order: storey.order, sourceNames: new Set(), quantity: 0 };
+                    parte.quantity += normalized.quantity;
+                    if (storeyName) parte.sourceNames.add(storeyName);
+                    mapa.set(storey.key, parte);
+                };
+                somarPavimento(current.quantityByStorey);
+                // Modelo × pavimento: aba Associações do Excel (1. modelo › 1.1 pavimento › 1.1.1 item)
+                const modeloDaPeca = metaObject?.metaModel?.id || "";
+                if (!current.quantityByModelStorey.has(modeloDaPeca)) current.quantityByModelStorey.set(modeloDaPeca, new Map());
+                somarPavimento(current.quantityByModelStorey.get(modeloDaPeca));
 
                 const modelId = metaObject?.metaModel?.id || null;
                 if (modelId) {

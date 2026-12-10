@@ -243,7 +243,10 @@ function buildAssociationRows(associationDefinitions, itemsByDescription, normal
     }
 
     return {
-        associationRows: Array.from(aggregated.values()),
+        // Ordem alfabética da descrição (fica mais fácil conferir o orçamento)
+        associationRows: Array.from(aggregated.values()).sort((a, b) =>
+            String(a.descricao ?? "").replace(/\s+/g, " ").trim().localeCompare(String(b.descricao ?? "").replace(/\s+/g, " ").trim(), "pt-BR", { sensitivity: "base", numeric: true })
+            || String(a.codigo ?? "").localeCompare(String(b.codigo ?? ""), "pt-BR", { numeric: true })),
         matchedDescriptions,
     };
 }

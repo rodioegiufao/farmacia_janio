@@ -2,7 +2,7 @@
 import { currentModels, focusObjectById, generateMaterialsButton, lastMaterialsResults, loadedModels, materialsIdsPanel, materialsIdsSummary, materialsPanel, materialsPanelToggleButton, materialsResultsList, materialsSearchInput, materialsSummary, viewer } from "../viewer-authenticated.js";
 import { materialsFeatureAllowed } from "./access.js";
 import { abrirGeradorMemorial, downloadMaterialsAsExcel } from "./excel.js";
-import { applyMaterialsSearch, findMaterialObjectIds, generateAndRenderMaterialsList, materialsAllResults, normalizeSearchText } from "./materials.js";
+import { applyMaterialsSearch, findMaterialObjectIds, generateAndRenderMaterialsList, groupMaterialsByStorey, materialsAllResults, materialsByStoreyEnabled, normalizeSearchText, setMaterialsByStorey } from "./materials.js";
 import { activeProjectKey } from "./model-loading.js";
 import { PROJECT_CONFIGS } from "../project-config.js";
 
@@ -11,6 +11,7 @@ export const downloadMaterialsExcelButton = document.getElementById("downloadMat
 export const generateMemorialButton = document.getElementById("generateMemorialWord");
 export const materialsSearchButton = document.getElementById("materialsSearchButton");
 export const materialsIdsList = document.getElementById("materialsIdsList");
+export const materialsByStoreyToggle = document.getElementById("materialsByStoreyToggle");
 export function setupMaterialsPanelControls() {
     if (!materialsPanel || !materialsSummary || !materialsResultsList) {
         return;
@@ -45,9 +46,20 @@ export function setupMaterialsPanelControls() {
             applyMaterialsSearch();
         }
     });
+    // Gerar por pavimento ou não: muda a lista já gerada e o Excel, sem recalcular.
+    if (materialsByStoreyToggle) {
+        materialsByStoreyToggle.checked = materialsByStoreyEnabled;
+        materialsByStoreyToggle.addEventListener("change", () => {
+            setMaterialsByStorey(materialsByStoreyToggle.checked);
+            resetMaterialsIdsPanel();
+            if (materialsAllResults.length) applyMaterialsSearch({ skipAssociationsLoad: true });
+        });
+    }
     downloadMaterialsExcelButton?.addEventListener("click", () => {
         if (!materialsFeatureAllowed) return;
-        downloadMaterialsAsExcel(lastMaterialsResults, normalizeSearchText);
+        downloadMaterialsAsExcel(lastMaterialsResults, normalizeSearchText, {
+            pavimentos: materialsByStoreyEnabled ? groupMaterialsByStorey(lastMaterialsResults) : null
+        });
     });
     generateMemorialButton?.addEventListener("click", () => {
         if (!materialsFeatureAllowed) return;
@@ -96,7 +108,7 @@ export function resetMaterialsIdsPanel() {
     materialsIdsList.innerHTML = "";
 }
 
-export function renderMaterialsIdsList(materialName) {
+export function renderMaterialsIdsList(materialName, { storeyKey = null } = {}) {
     if (!materialsIdsPanel || !materialsIdsSummary || !materialsIdsList) {
         return;
     }
@@ -109,7 +121,7 @@ export function renderMaterialsIdsList(materialName) {
         return;
     }
 
-    const ids = findMaterialObjectIds(materialName);
+    const ids = findMaterialObjectIds(materialName, { storeyKey });
     if (!ids.length) {
         materialsIdsSummary.textContent = `Nenhum ID encontrado para "${materialName}".`;
         return;

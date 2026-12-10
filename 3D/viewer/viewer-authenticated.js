@@ -27,7 +27,7 @@ import { getSubnetworkObjectIdsForEntity, hideEntity, hideEntitySubnetwork, hide
 import { activeExplorerTab, circuitTraceFeaturePromise, explorerTabsInitialized, invalidateExplorerCaches, isExplorerTabAllowed, resetModelVisibility, scheduleExplorerRefresh, setActiveExplorerTab } from "./app/explorer.js";
 import { setupHelpPanel } from "./app/help.js";
 import { resolveMetaObject, resolveSceneObjectId } from "./app/ifc-meta.js";
-import { findMaterialObjectIds, formatMaterialQuantity, generateAndRenderMaterialsList, getActiveSectionPlanes, isolateActiveWebBudgetSelection, isolateAssociatedItemsByName, isolateMaterialByName, isolateMaterialsByNames, updateMaterialsActiveItem } from "./app/materials.js";
+import { findMaterialObjectIds, formatMaterialQuantity, generateAndRenderMaterialsList, getActiveSectionPlanes, groupMaterialsByStorey, isolateActiveWebBudgetSelection, isolateAssociatedItemsByName, isolateMaterialByName, isolateMaterialsByNames, materialsByStoreyEnabled, updateMaterialsActiveItem } from "./app/materials.js";
 import { renderMaterialsIdsList, resetMaterialsIdsPanel, setupMaterialsPanelControls, updateMaterialsDownloadButton } from "./app/materials-panel.js";
 import { angleMeasurementsMouseControl, distanceMeasurementsMouseControl, setMeasurementMode } from "./app/measurements.js";
 import { activeProjectKey, handleConfiguredProjectSelection, handleModelSelection, handleProjectSelectChange, loadModelsWithConcurrency, maybeFinalizeInitialization } from "./app/model-loading.js";
@@ -893,6 +893,18 @@ export function clearMaterialIsolation() {
     resetMaterialsIdsPanel();
 }
 
+// Com a lista por pavimento, o material ativo é "pavimento::nome".
+function nomeDoMaterialAtivo() {
+    const valor = activeMaterialFilter || "";
+    const separador = valor.indexOf("::");
+    return separador >= 0 ? valor.slice(separador + 2) : valor;
+}
+function pavimentoDoMaterialAtivo() {
+    const valor = activeMaterialFilter || "";
+    const separador = valor.indexOf("::");
+    return separador >= 0 ? valor.slice(0, separador) : null;
+}
+
 export function renderMaterialsResults(items, options = {}) {
     if (!materialsSummary || !materialsResultsList) {
         return;
@@ -917,36 +929,65 @@ export function renderMaterialsResults(items, options = {}) {
     const totalItems = items.reduce((sum, item) => sum + item.quantity, 0);
     const allInMeters = items.length > 0 && items.every((item) => item.unitLabel === "metro(s)");
     const totalUnit = allInMeters ? "metro(s)" : "item(ns)";
-    const baseSummary = `${items.length} material(is) consolidado(s)${getActiveSectionPlanes().length ? " (só o que está à vista no corte)" : ""}`;
+    const grupos = materialsByStoreyEnabled ? groupMaterialsByStorey(items) : null;
+    const baseSummary = `${items.length} material(is) consolidado(s)${grupos ? ` em ${grupos.length} pavimento(s)` : ""}${getActiveSectionPlanes().length ? " (só o que está à vista no corte)" : ""}`;
     const filterHint = query && totalCount !== items.length ? ` de ${totalCount} (filtro: "${query}")` : "";
-    materialsSummary.textContent = `${baseSummary}${filterHint}. Clique em um material para isolar no modelo (clique novamente para limpar).`;
+    materialsSummary.textContent = `${baseSummary}${filterHint}. Clique em um material para isolar no modelo${grupos ? " (só no pavimento dele)" : ""} (clique novamente para limpar).`;
     lastMaterialsResults = items;
     updateMaterialsDownloadButton()
 
     materialsResultsList.innerHTML = "";
 
-    items.forEach((item) => {
+    // Sem a opção: uma linha por material. Com a opção: um título por pavimento
+    // e, abaixo dele, os materiais daquele pavimento.
+    const linhas = grupos
+        ? grupos.flatMap((grupo) => [{ titulo: grupo }, ...grupo.items.map((item) => ({ item, storeyKey: grupo.key }))])
+        : items.map((item) => ({ item, storeyKey: null }));
+
+    linhas.forEach(({ titulo, item, storeyKey }) => {
+        if (titulo) {
+            const cabecalho = document.createElement("li");
+            cabecalho.className = "materials-storey-header";
+            cabecalho.setAttribute("role", "presentation");
+            const nome = document.createElement("span");
+            nome.textContent = titulo.label;
+            const contagem = document.createElement("span");
+            contagem.textContent = `${titulo.items.length} material(is)`;
+            cabecalho.append(nome, contagem);
+            // Nomes como estão nos IFCs, quando diferentes do título (ex.: "PAV-TIPO 01" e "1PAV_N2")
+            const origens = (titulo.sourceNames || []).filter((origem) => origem !== titulo.label);
+            if (origens.length) {
+                const detalhe = document.createElement("small");
+                detalhe.textContent = `No modelo: ${origens.join(", ")}`;
+                cabecalho.append(detalhe);
+            }
+            materialsResultsList.appendChild(cabecalho);
+            return;
+        }
+        const chave = storeyKey ? `${storeyKey}::${item.name}` : item.name;
         const li = document.createElement("li");
         li.className = "materials-result-item";
         li.dataset.materialName = item.name;
+        li.dataset.materialKey = chave;
+        if (storeyKey) li.dataset.storeyKey = storeyKey;
         li.setAttribute("role", "button");
         li.setAttribute("tabindex", "0");
-        li.setAttribute("title", "Clique para isolar os elementos com este material");
+        li.setAttribute("title", storeyKey ? "Clique para isolar este material neste pavimento" : "Clique para isolar os elementos com este material");
         li.innerHTML = `
             <span class="materials-result-name">${item.name}</span>
             <span class="materials-result-quantity">${formatMaterialQuantity(item.quantity)} ${item.unitLabel}</span>
         `;
         const handleMaterialClick = () => {
-            if (activeMaterialFilter === item.name) {
+            if (activeMaterialFilter === chave) {
                 clearMaterialIsolation();
                 return;
             }
 
-            activeMaterialFilter = item.name;
-            isolateMaterialByName(item.name);
+            activeMaterialFilter = chave;
+            isolateMaterialByName(item.name, { storeyKey });
             updateMaterialsActiveItem();
             if (materialsIdsPanel && !materialsIdsPanel.hidden) {
-                renderMaterialsIdsList(item.name);
+                renderMaterialsIdsList(item.name, { storeyKey });
             }
         };
         li.addEventListener("click", handleMaterialClick);
@@ -1033,12 +1074,12 @@ document.addEventListener("keydown", async (event) => {
             materialsPanel.hidden = false;
             materialsPanelToggleButton?.classList.add("active");
         }
-        renderMaterialsIdsList(activeMaterialFilter);
+        renderMaterialsIdsList(nomeDoMaterialAtivo(), { storeyKey: pavimentoDoMaterialAtivo() });
         return;
     }
      if (key === "k") {
         if (activeMaterialFilter) {
-            isolateAssociatedItemsByName(activeMaterialFilter);
+            isolateAssociatedItemsByName(nomeDoMaterialAtivo());
             updateMaterialsActiveItem();
         }
         return;

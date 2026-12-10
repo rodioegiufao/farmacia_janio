@@ -1,6 +1,9 @@
 // excel-export.js
 
-export async function downloadMaterialsAsExcel(items, normalizeSearchText) {
+// `pavimentos`: lista por pavimento ([{ label, items }]) quando a opção "Separar
+// por pavimento" está ligada. As duas abas ganham a coluna Pavimento e cada
+// pavimento tem suas próprias quantidades nas associações do orçamento.
+export async function downloadMaterialsAsExcel(items, normalizeSearchText, { pavimentos = null } = {}) {
     if (!Array.isArray(items) || !items.length) {
         return;
     }
@@ -16,19 +19,26 @@ export async function downloadMaterialsAsExcel(items, normalizeSearchText) {
         excelPath: "./base_de_dados.xlsx",
     });
 
-    const itemsByDescription = getItemsByDescription(items, normalizeFn);
-    const { associationRows, matchedDescriptions } = buildAssociationRows(
-        associationDefinitions,
-        itemsByDescription,
-        normalizeFn
-    );
+    const porPavimento = Array.isArray(pavimentos) && pavimentos.length > 0;
+    const grupos = porPavimento ? pavimentos : [{ label: "", items }];
+    const blocos = grupos.map((grupo) => {
+        const { associationRows, matchedDescriptions } = buildAssociationRows(
+            associationDefinitions,
+            getItemsByDescription(grupo.items, normalizeFn),
+            normalizeFn
+        );
+        return { ...grupo, associationRows, matchedDescriptions };
+    });
+    const celulaPavimento = (rotulo) => (porPavimento ? `<Cell><Data ss:Type="String">${sanitizeSpreadsheetCell(rotulo)}</Data></Cell>` : "");
+    const cabecalhoPavimento = porPavimento ? `<Cell><Data ss:Type="String">Pavimento</Data></Cell>` : "";
 
-    const rows = items
-        .map((item) => {
+    const rows = blocos.flatMap((bloco) => bloco.items.map((item) => ({ item, bloco })))
+        .map(({ item, bloco }) => {
             const normalizedName = normalizeFn(item.name);
-            const statusStyle = matchedDescriptions.has(normalizedName) ? "Matched" : "Unmatched";
+            const statusStyle = bloco.matchedDescriptions.has(normalizedName) ? "Matched" : "Unmatched";
             return `
         <Row ss:StyleID="${statusStyle}">
+            ${celulaPavimento(bloco.label)}
             <Cell><Data ss:Type="String">${sanitizeSpreadsheetCell(item.name)}</Data></Cell>
             <Cell><Data ss:Type="Number">${Number.isFinite(item.quantity) ? item.quantity : 0}</Data></Cell>
             <Cell><Data ss:Type="String">${sanitizeSpreadsheetCell(item.unitLabel)}</Data></Cell>
@@ -54,6 +64,7 @@ export async function downloadMaterialsAsExcel(items, normalizeSearchText) {
     <Worksheet ss:Name="Materiais">
         <Table>
             <Row>
+                ${cabecalhoPavimento}
                 <Cell><Data ss:Type="String">Descrição</Data></Cell>
                 <Cell><Data ss:Type="String">Quantidade</Data></Cell>
                 <Cell><Data ss:Type="String">Unidade</Data></Cell>
@@ -64,6 +75,7 @@ export async function downloadMaterialsAsExcel(items, normalizeSearchText) {
     <Worksheet ss:Name="Associacoes">
         <Table>
             <Row>
+                ${cabecalhoPavimento}
                 <Cell><Data ss:Type="String">Item</Data></Cell>
                 <Cell><Data ss:Type="String">Código</Data></Cell>
                 <Cell><Data ss:Type="String">Banco</Data></Cell>
@@ -71,11 +83,12 @@ export async function downloadMaterialsAsExcel(items, normalizeSearchText) {
                 <Cell><Data ss:Type="String">Und</Data></Cell>
                 <Cell><Data ss:Type="String">Quant.</Data></Cell>
             </Row>
-            ${associationRows
+            ${blocos.flatMap((bloco, indiceBloco) => bloco.associationRows.map((association, index) => ({ association, index, indiceBloco, bloco })))
                 .map(
-                    (association, index) => `
+                    ({ association, index, indiceBloco, bloco }) => `
         <Row>
-            <Cell><Data ss:Type="String">1.${index + 1}</Data></Cell>
+            ${celulaPavimento(bloco.label)}
+            <Cell><Data ss:Type="String">${indiceBloco + 1}.${index + 1}</Data></Cell>
             <Cell><Data ss:Type="String">${sanitizeSpreadsheetCell(association.codigo)}</Data></Cell>
             <Cell><Data ss:Type="String">${sanitizeSpreadsheetCell(association.base)}</Data></Cell>
             <Cell><Data ss:Type="String">${sanitizeSpreadsheetCell(association.descricao)}</Data></Cell>
@@ -98,7 +111,7 @@ export async function downloadMaterialsAsExcel(items, normalizeSearchText) {
     ).padStart(2, "0")}`;
 
     link.href = url;
-    link.download = `lista_materiais_${dateStamp}.xls`;
+    link.download = `lista_materiais${porPavimento ? "_por_pavimento" : ""}_${dateStamp}.xls`;
     document.body.appendChild(link);
     link.click();
     link.remove();

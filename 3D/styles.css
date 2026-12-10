@@ -3106,3 +3106,55 @@ body[data-mode="mobile"] .viewer-user-menu {
 .viewer-profile-modal[hidden] {
     display: none;
 }
+
+/* Lista de materiais por pavimento */
+.materials-storey-toggle {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 10px 0;
+    font-size: 12px;
+    color: var(--ui-text-muted, #cfd8dc);
+    cursor: pointer;
+    user-select: none;
+}
+.materials-storey-toggle input {
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    accent-color: #10b981;
+    cursor: pointer;
+}
+.materials-storey-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 10px;
+    padding: 10px 2px 4px;
+    border-bottom: 1px solid var(--ui-border, rgba(255, 255, 255, 0.14));
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    color: var(--ui-text, #f3f4f6);
+    text-transform: uppercase;
+}
+.materials-storey-header:first-child {
+    padding-top: 2px;
+}
+.materials-storey-header {
+    flex-wrap: wrap;
+}
+.materials-storey-header small {
+    flex-basis: 100%;
+    font-size: 11px;
+    font-weight: 400;
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--ui-text-muted, #9ca3af);
+}
+.materials-storey-header span:nth-child(2) {
+    font-weight: 500;
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--ui-text-muted, #9ca3af);
+}

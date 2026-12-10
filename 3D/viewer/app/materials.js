@@ -16,6 +16,67 @@ export let materialsGenerationPromise = null;
 export let materialsAllResults = [];
 export let materialsSearchQuery = "";
 
+// ---- Lista por pavimento ----------------------------------------------------
+// Com a opção ligada, a lista sai separada pelo IfcBuildingStorey de cada peça
+// (sem precisar isolar pavimento por pavimento). "PAV. TÉRREO" de dois IFCs é o
+// mesmo pavimento.
+const CHAVE_PREFERENCIA_PAVIMENTO = "viewer.materiais.porPavimento";
+export const SEM_PAVIMENTO = "__sem_pavimento__";
+export let materialsByStoreyEnabled = (() => { try { return globalThis.localStorage?.getItem(CHAVE_PREFERENCIA_PAVIMENTO) === "1"; } catch (_erro) { return false; } })();
+export function setMaterialsByStorey(ativo) {
+    materialsByStoreyEnabled = Boolean(ativo);
+    try { globalThis.localStorage?.setItem(CHAVE_PREFERENCIA_PAVIMENTO, materialsByStoreyEnabled ? "1" : "0"); } catch (_erro) { /* navegador sem armazenamento */ }
+}
+export function storeyNameOfMetaObject(metaObject) {
+    for (let atual = metaObject?.parent; atual; atual = atual.parent) {
+        if (atual.type === "IfcBuildingStorey") return String(atual.name || "").trim();
+    }
+    return "";
+}
+// Cada disciplina nomeia os níveis de um jeito ("Primeiro Pavimento", "PAV-TIPO 01",
+// "1º PAVIMENTO", "1PAV_N2"). Quando o nome indica claramente o nível, as peças
+// vão para o mesmo grupo; nomes sem padrão ("CAIXA-01", "PAV-TECNICO") ficam como estão.
+const ORDINAIS = { primeiro: 1, primeira: 1, segundo: 2, segunda: 2, terceiro: 3, terceira: 3, quarto: 4, quarta: 4, quinto: 5, quinta: 5, sexto: 6, sexta: 6, setimo: 7, setima: 7, oitavo: 8, oitava: 8, nono: 9, nona: 9, decimo: 10, decima: 10 };
+function semAcento(valor) { return String(valor || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase(); }
+export function identifyStorey(nome) {
+    const original = String(nome || "").trim();
+    const texto = semAcento(original).replace(/_+/g, " ");
+    if (!texto.trim()) return { key: SEM_PAVIMENTO, label: "Sem pavimento", order: 100000 };
+    if (/subsolo|sub-solo/.test(texto)) {
+        const n = Number((texto.match(/(?:subsolo|sub-solo)\D*(\d+)/) || texto.match(/(\d+)\s*[º°o]?\s*sub/) || [])[1]) || 1;
+        return { key: `subsolo-${n}`, label: `${n}º subsolo`, order: -n };
+    }
+    if (/terreo/.test(texto)) return { key: "terreo", label: "Térreo", order: 0 };
+    if (/mezanino|sobreloja/.test(texto)) return { key: "mezanino", label: "Mezanino", order: 0.5 };
+    if (/cobertura|telhado/.test(texto)) return { key: "cobertura", label: "Cobertura", order: 9000 };
+    const ordinal = Object.keys(ORDINAIS).find((palavra) => new RegExp(`\\b${palavra}\\b`).test(texto));
+    const numero = ordinal ? ORDINAIS[ordinal] : Number((
+        texto.match(/(?:^|[^a-z0-9])(\d+)\s*[º°o]?\s*(?:pav|andar)/) ||
+        texto.match(/(?:pav(?:imento)?|andar)[\s.-]*(?:tipo[\s.-]*)?0*(\d+)/) ||
+        texto.match(/(\d+)\s*[º°]/) || []
+    )[1]);
+    if (Number.isFinite(numero) && numero > 0) return { key: `pavimento-${numero}`, label: `${numero}º pavimento`, order: numero };
+    const chave = texto.replace(/[^a-z0-9]+/g, "") || SEM_PAVIMENTO;
+    return { key: `nome-${chave}`, label: original, order: 5000 };
+}
+export function storeyKeyOf(nome) { return identifyStorey(nome).key; }
+// [{ key, label, items: [{ name, quantity, unitLabel }] }] na ordem dos pavimentos.
+export function groupMaterialsByStorey(items) {
+    const grupos = new Map();
+    for (const item of items || []) {
+        for (const [key, parte] of item.quantityByStorey || []) {
+            if (!(parte.quantity > 0)) continue;
+            if (!grupos.has(key)) grupos.set(key, { key, label: parte.label, order: parte.order, sourceNames: new Set(), items: [] });
+            const grupo = grupos.get(key);
+            (parte.sourceNames || []).forEach((nome) => grupo.sourceNames.add(nome));
+            grupo.items.push({ name: item.name, quantity: parte.quantity, unitLabel: item.unitLabel });
+        }
+    }
+    return [...grupos.values()]
+        .map((grupo) => ({ ...grupo, sourceNames: [...grupo.sourceNames].sort(), items: grupo.items.sort((a, b) => b.quantity - a.quantity || a.name.localeCompare(b.name, "pt-BR")) }))
+        .sort((a, b) => a.order - b.order || a.label.localeCompare(b.label, "pt-BR", { numeric: true }));
+}
+
 export function buildIfcPropertiesLines(doc, objectId, maxWidth) {
     const metaObject = resolveMetaObject(objectId);
     if (!metaObject) {
@@ -463,7 +524,7 @@ export function getActiveObjectIdSet() {
     return new Set(ids.filter((id) => getSectionVisibleFraction(id, planes) > 0));
 }
 
-export function findMaterialObjectIds(materialName, { activeOnly = true } = {}) {
+export function findMaterialObjectIds(materialName, { activeOnly = true, storeyKey = null } = {}) {
     const targetName = normalizeMaterialName(materialName);
     if (!targetName) {
         return [];
@@ -475,6 +536,9 @@ export function findMaterialObjectIds(materialName, { activeOnly = true } = {}) 
 
     for (const metaObject of Object.values(allMetaObjects)) {
         if (activeIds && metaObject?.id && !activeIds.has(metaObject.id)) {
+            continue;
+        }
+        if (storeyKey && storeyKeyOf(storeyNameOfMetaObject(metaObject)) !== storeyKey) {
             continue;
         }
         const propertySets = metaObject?.propertySets;
@@ -537,17 +601,17 @@ export function updateMaterialsActiveItem() {
             return;
         }
 
-        const itemName = item.dataset.materialName;
-        item.classList.toggle("is-active", Boolean(activeMaterialFilter && itemName === activeMaterialFilter));
+        const itemKey = item.dataset.materialKey || item.dataset.materialName;
+        item.classList.toggle("is-active", Boolean(activeMaterialFilter && itemKey === activeMaterialFilter));
     });
 }
 
-export function isolateMaterialByName(materialName) {
+export function isolateMaterialByName(materialName, { storeyKey = null } = {}) {
     if (!modelIsolateController) {
         return;
     }
 
-    const idsToFocus = findMaterialObjectIds(materialName);
+    const idsToFocus = findMaterialObjectIds(materialName, { storeyKey });
     if (!idsToFocus.length) {
         return;
     }
@@ -747,10 +811,17 @@ export function collectQuantitativeMaterials() {
                     name,
                     quantity: 0,
                     unitLabel: normalized.unitLabel,
-                    quantityByModel: new Map()
+                    quantityByModel: new Map(),
+                    quantityByStorey: new Map()
                 };
 
                 current.quantity += normalized.quantity;
+
+                const storeyName = storeyNameOfMetaObject(metaObject), storey = identifyStorey(storeyName);
+                const storeyPart = current.quantityByStorey.get(storey.key) || { label: storey.label, order: storey.order, sourceNames: new Set(), quantity: 0 };
+                storeyPart.quantity += normalized.quantity;
+                if (storeyName) storeyPart.sourceNames.add(storeyName);
+                current.quantityByStorey.set(storey.key, storeyPart);
 
                 const modelId = metaObject?.metaModel?.id || null;
                 if (modelId) {
@@ -835,7 +906,7 @@ export async function applyMaterialsSearch({ skipAssociationsLoad = false } = {}
         }
     }
 
-    if (activeMaterialFilter && !filteredItems.some((item) => item.name === activeMaterialFilter)) {
+    if (activeMaterialFilter && !filteredItems.some((item) => item.name === activeMaterialFilter || activeMaterialFilter.endsWith(`::${item.name}`))) {
         clearMaterialIsolation();
     }
 
